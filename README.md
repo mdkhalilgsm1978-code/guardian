@@ -1,2 +1,118 @@
-# guardian
-Guardian — Premium Android Parental Safety &amp; Device Management (Parent + Child apps, Kotlin + Jetpack Compose)
+# Guardian — Parental Safety & Device Management
+
+Guardian is a premium, **consent-based** Android parental safety app with two
+companion applications:
+
+| App | Package | Who uses it |
+| --- | --- | --- |
+| **Guardian Parent** | `com.guardian.parental` | Parent / authorized guardian |
+| **Guardian Child** | `com.guardian.parental.child` | Child's enrolled device |
+
+Both share a `:core` library (design system, Room database, security, device
+providers, pairing, sync, Firebase gateway).
+
+> **No stealth features.** Guardian has no hidden camera/microphone
+> activation, no silent screen capture, no notification interception, and no
+> deceptive disguises. Location and screen sharing are off by default, need
+> explicit Android permission + an in-app toggle, show persistent indicators,
+> and can be stopped by the device owner at any time.
+
+## Features
+
+**Parent app** — splash, register/login/forgot password (local PBKDF2 account,
+Firebase Auth when configured), biometric login, dashboard with device status
+(ONLINE / OFFLINE / SYNCING / PERMISSION REQUIRED), battery/screen-time/app
+usage/location/last-sync cards, pairing by expiring 6-digit code or QR
+(generate, scan, approve, remove, revoke), device overview, location with
+history + retention, screen time with daily/weekly charts and limits/bedtime,
+installed apps with restriction rules, alerts, shared files (Storage Access
+Framework), screen-share requests, voice/video call state machine, remote
+commands with honest Pending → Completed status, in-app messages, personal
+encrypted vault, connection manager, full settings (account, devices, privacy,
+theme, language, notifications, security), privacy policy and terms.
+
+**Child app** — friendly transparent home: connection status, connected
+parent, location-sharing toggle with persistent indicator, screen time vs
+limit, safety rules, permission status with grant buttons, SOS, request more
+time, messages with parent, share-location-now, screen sharing via
+MediaProjection (Android permission dialog + persistent notification + stop),
+incoming-call screen, personal vault, settings with disconnect.
+
+**Offline-first** — Room + DataStore + WorkManager. Cached data is labelled as
+cached; events queue in `PendingSyncEvent` and sync when connectivity and
+Firebase configuration allow. Outdated data is never presented as live.
+
+**Security** — PBKDF2 password/PIN hashing with per-account salt, AES-256/GCM
+vault with an Android Keystore key, biometric unlock, role-based access rules
+mirrored in Firestore security rules, TLS by default, no plain-text secrets.
+
+## Honest limitations (read this)
+
+Guardian ships **without a Firebase project attached** — that configuration
+belongs to the project owner and must not be committed by anyone else.
+
+- ✅ Works fully offline/locally today: accounts, pairing records, dashboard,
+  real on-device battery/usage/apps/location, messages/alerts/commands stored
+  locally, vault, files, SOS recording, child screen-share capture service.
+- ⏳ Activates after adding your `google-services.json`
+  (see [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md)): cross-device sync of
+  messages/commands/location/status, email verification + reset emails, FCM
+  push, and the transport for call media / screen-share frames (WebRTC
+  signalling). Until then those actions are **queued with honest status text**
+  — Guardian never fakes a successful sync, call, or command.
+
+## Project structure
+
+```
+guardian/
+├── app-parent/          Guardian Parent (com.guardian.parental)
+├── app-child/           Guardian Child (com.guardian.parental.child)
+├── core/                Shared library (com.guardian.core)
+│   ├── designsystem/    Theme + reusable Compose components
+│   ├── data/            Room entities/DAOs, DataStore prefs, repository
+│   ├── security/        PBKDF2, PIN, AES/GCM vault crypto, biometrics
+│   ├── device/          Battery/storage/network, UsageStats, location, apps
+│   ├── pairing/         Expiring codes + QR generation
+│   ├── sync/            WorkManager sync worker + scheduler
+│   ├── firebase/        Guarded Firebase gateway (Auth/Firestore/FCM)
+│   ├── notifications/   Guardian notification channels/alerts
+│   ├── logic/           Pure screen-time/access/format logic (unit-tested)
+│   ├── di/              Hilt module
+│   └── ui/              Shared screens (vault, messages, connection, legal)
+├── backend/
+│   ├── firebase/        firestore.rules + firestore.indexes.json
+│   └── functions/       sendCommand Cloud Function (auth + rate limit)
+├── docs/                Firebase setup, privacy/permissions, build/release
+└── .github/workflows/   CI: tests, lint, debug APKs, release on tag
+```
+
+## Tech stack
+
+Kotlin, Jetpack Compose, Material 3, MVVM + StateFlow, Navigation Compose,
+Room, DataStore, Hilt, WorkManager, Firebase (Auth, Firestore, FCM, App
+Check), Play Services Location, GMS Code Scanner, ZXing. Gradle Kotlin DSL
+with a version catalog (`gradle/libs.versions.toml`). compileSdk/targetSdk 35,
+minSdk 26, Java 17.
+
+## Build
+
+```bash
+# Generate the wrapper once (CI does this automatically):
+gradle wrapper --gradle-version 8.9
+
+./gradlew :core:testDebugUnitTest :app-parent:testDebugUnitTest :app-child:testDebugUnitTest
+./gradlew :app-parent:assembleDebug :app-child:assembleDebug
+```
+
+Debug APKs land in `app-parent/build/outputs/apk/debug/` and
+`app-child/build/outputs/apk/debug/`. GitHub Actions builds both on every push
+to `main` and publishes them as artifacts; pushing a `v*` tag creates a GitHub
+Release with both APKs. See [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md)
+for signing and Play submission notes.
+
+## Docs
+
+- [Firebase setup](docs/FIREBASE_SETUP.md)
+- [Privacy & permissions](docs/PRIVACY_AND_PERMISSIONS.md)
+- [Build & release](docs/BUILD_AND_RELEASE.md)
+- [Changelog](CHANGELOG.md)

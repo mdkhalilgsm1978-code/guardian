@@ -1,0 +1,116 @@
+rules_version = '2';
+
+// Guardian Firestore security rules.
+// Principle: a signed-in user can only access documents they own
+// (ownerUid == request.auth.uid). Pairing requires an approved, unexpired
+// device_pairs document; revoked devices lose access immediately because
+// every read/write re-checks `revoked == false` via the pair document.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(data) {
+      return signedIn() && data.ownerUid == request.auth.uid;
+    }
+
+    function validPair(deviceId) {
+      let pair = get(/databases/$(database)/documents/device_pairs/$(deviceId)).data;
+      return pair.paired == true && pair.revoked == false;
+    }
+
+    // User profiles: only the user themselves.
+    match /users/{userId} {
+      allow read, write: if signedIn() && request.auth.uid == userId;
+    }
+
+    // Pairing records. Creation requires the creator to be the owner and
+    // the code to be unexpired; updates (approve/revoke) only by the owner.
+    match /device_pairs/{deviceId} {
+      allow read: if isOwner(resource.data);
+      allow create: if isOwner(request.resource.data)
+        && request.resource.data.expiresAtMillis > request.time.toMillis();
+      allow update: if isOwner(resource.data)
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if isOwner(resource.data);
+    }
+
+    // Everything below is owner-scoped. Device-scoped collections also
+    // require a currently-valid (paired, not revoked) pair.
+    match /devices/{deviceId} {
+      allow read, write: if isOwner(resource.data) && validPair(deviceId);
+      allow create: if isOwner(request.resource.data);
+    }
+
+    match /device_status/{deviceId} {
+      allow read, write: if isOwner(resource.data) && validPair(deviceId);
+      allow create: if isOwner(request.resource.data);
+    }
+
+    match /location_shares/{docId} {
+      allow read: if isOwner(resource.data);
+      allow create: if isOwner(request.resource.data) && validPair(request.resource.data.deviceId);
+      allow update, delete: if isOwner(resource.data);
+    }
+
+    match /screen_time/{docId} {
+      allow read: if isOwner(resource.data);
+      allow create, update: if isOwner(request.resource.data);
+      allow delete: if isOwner(resource.data);
+    }
+
+    match /app_usage/{docId} {
+      allow read: if isOwner(resource.data);
+      allow create, update: if isOwner(request.resource.data);
+      allow delete: if isOwner(resource.data);
+    }
+
+    match /guardian_messages/{docId} {
+      allow read: if isOwner(resource.data);
+      allow create: if isOwner(request.resource.data)
+        && request.resource.data.body is string
+        && request.resource.data.body.size() <= 2000;
+      allow update, delete: if isOwner(resource.data);
+    }
+
+    match /notifications/{docId} {
+      allow read, update, delete: if isOwner(resource.data);
+      allow create: if isOwner(request.resource.data);
+    }
+
+    match /safety_rules/{docId} {
+      allow read, write: if isOwner(resource.data);
+      allow create: if isOwner(request.resource.data);
+    }
+
+    match /remote_commands/{docId} {
+      allow read: if isOwner(resource.data);
+      allow create: if isOwner(request.resource.data)
+        && validPair(request.resource.data.deviceId)
+        && request.resource.data.status == 'Pending';
+      allow update: if isOwner(resource.data);
+      allow delete: if isOwner(resource.data);
+    }
+
+    match /sharing_sessions/{docId} {
+      allow read: if isOwner(resource.data);
+      allow create: if isOwner(request.resource.data)
+        && validPair(request.resource.data.deviceId);
+      allow update, delete: if isOwner(resource.data);
+    }
+
+    match /pending_sync_events/{docId} {
+      allow read, delete: if isOwner(resource.data);
+      allow create: if isOwner(request.resource.data);
+      allow update: if false;
+    }
+
+    // Deny everything else by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

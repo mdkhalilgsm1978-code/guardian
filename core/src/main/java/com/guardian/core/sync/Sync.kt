@@ -1,0 +1,82 @@
+package com.guardian.core.sync
+
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.guardian.core.data.GuardianDatabase
+import com.guardian.core.data.GuardianPreferences
+import com.guardian.core.firebase.FirebaseGateway
+import kotlinx.coroutines.flow.first
+import java.util.concurrent.TimeUnit
+
+/**
+ * Drains the PendingSyncEvent queue. Events are only marked synced after a
+ * confirmed Firestore write; when Firebase is not configured or cloud sync is
+ * paused they stay queued (honest offline behaviour, never fake-synced).
+ */
+class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val preferences = GuardianPreferences(applicationContext)
+        if (!preferences.cloudSyncEnabled.first()) return Result.success()
+        val gateway = FirebaseGateway(applicationContext)
+        if (!gateway.isConfigured) return Result.success()
+
+        val dao = GuardianDatabase.get(applicationContext).pendingSyncDao()
+        var allSynced = true
+        for (event in dao.all()) {
+            val result = gateway.pushDocument(
+                "pending_sync_events", null,
+                mapOf(
+                    "eventType" to event.eventType,
+                    "payload" to event.payload,
+                    "createdAtMillis" to event.createdAtMillis,
+                    "ownerUid" to (gateway.currentUid() ?: "")
+                )
+            )
+            if (result.isSuccess) {
+                dao.delete(event)
+            } else {
+                allSynced = false
+                dao.recordAttempt(event.id, result.exceptionOrNull()?.message ?: "Sync failed")
+            }
+        }
+        if (allSynced) preferences.setLastSyncMillis(System.currentTimeMillis())
+        return if (allSynced) Result.success() else Result.retry()
+    }
+}
+
+object SyncScheduler {
+    private const val PERIODIC_NAME = "guardian_periodic_sync"
+    private const val ONE_TIME_NAME = "guardian_sync_now"
+
+    fun schedulePeriodic(context: Context) {
+        val request = PeriodicWorkRequestBuilder<SyncWorker>(6, TimeUnit.HOURS)
+            .setConstraints(
+                Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            PERIODIC_NAME, ExistingPeriodicWorkPolicy.KEEP, request
+        )
+    }
+
+    fun syncNow(context: Context) {
+        val request = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setConstraints(
+                Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+            )
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            ONE_TIME_NAME, ExistingWorkPolicy.REPLACE, request
+        )
+    }
+}
