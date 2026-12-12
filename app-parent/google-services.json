@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "160258820943",
+    "project_id": "guardian-9c5e2",
+    "storage_bucket": "guardian-9c5e2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:160258820943:android:ddf6dcd890413b5e7f933a",
+        "android_client_info": {
+          "package_name": "com.guardian.parental"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBpzC46zhKoXXvod3SsSp8fcCd5eLN6iVg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:160258820943:android:fdf62811681fb8ce7f933a",
+        "android_client_info": {
+          "package_name": "com.guardian.parental.child"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBpzC46zhKoXXvod3SsSp8fcCd5eLN6iVg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
