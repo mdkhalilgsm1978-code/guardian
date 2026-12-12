@@ -95,7 +95,7 @@ class GuardianLogicTest {
         assertEquals("512 B", Format.bytes(512))
         assertEquals("1.5 KB", Format.bytes(1536))
         assertEquals("just now", Format.relativeTime(1000, 2000))
-        assertEquals("5m ago", Format.relativeTime(0, 5 * 60_000L))
+        assertEquals("5m ago", Format.relativeTime(1000, 1000 + 5 * 60_000L))
         assertEquals("never", Format.relativeTime(0, 123456))
         assertEquals("21:30", Format.clockTime(21, 30))
     }
