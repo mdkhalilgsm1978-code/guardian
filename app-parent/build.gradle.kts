@@ -54,6 +54,7 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation(libs.hilt.android)
     implementation(libs.androidx.hilt.navigation.compose)
     ksp(libs.hilt.compiler)
     testImplementation(libs.junit)
