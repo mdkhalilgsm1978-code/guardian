@@ -70,10 +70,10 @@ object Format {
     fun bytes(bytes: Long): String {
         if (bytes < 1024) return "$bytes B"
         val kb = bytes / 1024.0
-        if (kb < 1024) return String.format("%.1f KB", kb)
+        if (kb < 1024) return String.format(java.util.Locale.US, "%.1f KB", kb)
         val mb = kb / 1024.0
-        if (mb < 1024) return String.format("%.1f MB", mb)
-        return String.format("%.2f GB", mb / 1024.0)
+        if (mb < 1024) return String.format(java.util.Locale.US, "%.1f MB", mb)
+        return String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
     }
 
     fun relativeTime(timestampMillis: Long, nowMillis: Long): String {
@@ -87,5 +87,5 @@ object Format {
         }
     }
 
-    fun clockTime(hour: Int, minute: Int): String = String.format("%02d:%02d", hour, minute)
+    fun clockTime(hour: Int, minute: Int): String = String.format(java.util.Locale.US, "%02d:%02d", hour, minute)
 }
