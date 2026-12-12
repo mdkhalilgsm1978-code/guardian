@@ -14,6 +14,7 @@ jobs:
       - name: Unpack source archive
         run: |
           unzip -o guardian-src.zip
+          rm -f .github/workflows/android.yml
           rm -f guardian-src.zip .github/workflows/bootstrap.yml
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
