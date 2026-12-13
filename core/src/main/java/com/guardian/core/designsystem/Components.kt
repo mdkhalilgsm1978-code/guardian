@@ -109,7 +109,7 @@ fun GuardianLogo(modifier: Modifier = Modifier, sizeDp: Int = 72) {
 }
 
 @Composable
-fun GuardianTopBar(
+@OptIn(ExperimentalMaterial3Api::class) fun GuardianTopBar(
     title: String,
     onBack: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {}
