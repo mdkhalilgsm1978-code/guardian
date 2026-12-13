@@ -3,6 +3,7 @@ package com.guardian.core.firebase
 import android.content.Context
 import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -56,7 +57,8 @@ class FirebaseGateway(private val context: Context) {
         if (!isConfigured) return notConfigured()
         return try {
             val result = FirebaseAuth.getInstance().createUserWithEmailAndPassword(email, password).awaitTask()
-            result.user?.sendEmailVerification()
+            // Verification email is sent once by the parent auth flow
+            // (proceedAfterAuth), which shows the blocking screen.
             Result.success(result.user?.uid ?: "")
         } catch (e: Exception) {
             Result.failure(e)
@@ -73,12 +75,105 @@ class FirebaseGateway(private val context: Context) {
         }
     }
 
+    /**
+     * Email-verified state of the signed-in user, or null when there is
+     * no email/password user (signed out, anonymous child session, or
+     * Firebase unconfigured). Child anonymous flow is never gated.
+     */
+    fun isEmailVerified(): Boolean? {
+        if (!isConfigured) return null
+        return try {
+            val user = FirebaseAuth.getInstance().currentUser
+            if (user == null || user.isAnonymous || user.email.isNullOrBlank()) null
+            else user.isEmailVerified
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Reloads the user from Firebase, then returns the verified state. */
+    suspend fun reloadEmailVerified(): Result<Boolean> {
+        if (!isConfigured) return notConfigured()
+        val user = FirebaseAuth.getInstance().currentUser
+            ?: return Result.failure(IllegalStateException("No signed-in Firebase user."))
+        if (user.isAnonymous) {
+            return Result.failure(IllegalStateException("Anonymous session has no email to verify."))
+        }
+        return try {
+            user.reload().awaitTask()
+            Result.success(user.isEmailVerified)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun sendEmailVerification(): Result<Unit> {
         if (!isConfigured) return notConfigured()
         val user = FirebaseAuth.getInstance().currentUser
             ?: return Result.failure(IllegalStateException("No signed-in Firebase user."))
         return try {
             user.sendEmailVerification().awaitTask()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Child-device sign-in (v1.4.0): the child never needs the parent's
+     * password. It signs in anonymously; pairing then links this uid to
+     * the parent account via device_links/{uid}. Requires Anonymous
+     * sign-in to be enabled in the Firebase console (Authentication >
+     * Sign-in method). Reuses an existing anonymous session so the child
+     * uid (and therefore its device link) stays stable across restarts.
+     */
+    suspend fun signInAnonymously(): Result<String> {
+        if (!isConfigured) return notConfigured()
+        return try {
+            val auth = FirebaseAuth.getInstance()
+            val existing = auth.currentUser
+            if (existing != null && existing.isAnonymous) {
+                return Result.success(existing.uid)
+            }
+            // A leftover parent-account session on a child phone must not
+            // become the "child" identity (it would link the parent to
+            // themselves); drop it before going anonymous.
+            if (existing != null) auth.signOut()
+            val result = auth.signInAnonymously().awaitTask()
+            Result.success(result.user?.uid ?: "")
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun isAnonymous(): Boolean =
+        if (isConfigured) {
+            try {
+                FirebaseAuth.getInstance().currentUser?.isAnonymous == true
+            } catch (e: Exception) {
+                false
+            }
+        } else {
+            false
+        }
+
+    /**
+     * Re-verifies the signed-in parent's account password (forgot app-lock
+     * PIN flow). Never signs anyone in or out; anonymous child sessions
+     * have no password and always fail here.
+     */
+    suspend fun reauthenticate(email: String, password: String): Result<Unit> {
+        if (!isConfigured) return notConfigured()
+        val user = FirebaseAuth.getInstance().currentUser
+            ?: return Result.failure(IllegalStateException("No signed-in Firebase user."))
+        if (user.isAnonymous || user.email.isNullOrBlank()) {
+            return Result.failure(
+                IllegalStateException("This session has no account password to verify.")
+            )
+        }
+        return try {
+            val credential = EmailAuthProvider.getCredential(email.trim(), password)
+            user.reauthenticate(credential).awaitTask()
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -113,7 +208,7 @@ class FirebaseGateway(private val context: Context) {
             } else {
                 FirebaseFirestore.getInstance().collection(collection).document(documentId)
             }
-            reference.set(data).awaitTask()
+            reference.set(withOwnerUid(data)).awaitTask()
             Result.success(reference.id)
         } catch (e: Exception) {
             Result.failure(e)
@@ -141,7 +236,7 @@ class FirebaseGateway(private val context: Context) {
                 "mediaUrl" to mediaUrl,
                 "durationSec" to durationSec,
                 "sentAtMillis" to sentAtMillis,
-                "ownerUid" to (currentUid() ?: "")
+                "ownerUid" to (currentOwnerUid() ?: "")
             )
         )
 
@@ -154,15 +249,23 @@ class FirebaseGateway(private val context: Context) {
                 "payload" to payload,
                 "status" to "Pending",
                 "resultUrl" to "",
+                // Alias of resultUrl (media reference); both are always
+                // written together so parent/child readers agree.
+                "resultRef" to "",
                 "resultText" to "",
                 "createdAtMillis" to System.currentTimeMillis(),
                 "updatedAtMillis" to System.currentTimeMillis(),
-                "ownerUid" to (currentUid() ?: "")
+                "ownerUid" to (currentOwnerUid() ?: "")
             )
         )
 
+    /**
+     * Merge-write: device_status also carries the setup checklist and the
+     * FCM token, which a plain set() here would silently wipe.
+     */
     suspend fun pushDeviceStatus(deviceId: String, data: Map<String, Any>): Result<String> =
-        pushDocument("device_status", deviceId, data + ("ownerUid" to (currentUid() ?: "")))
+        updateDocument("device_status", deviceId, data + ("ownerUid" to (currentOwnerUid() ?: "")))
+            .map { deviceId }
 
     suspend fun pushAlert(type: String, title: String, body: String): Result<String> =
         pushDocument(
@@ -172,7 +275,7 @@ class FirebaseGateway(private val context: Context) {
                 "title" to title,
                 "body" to body,
                 "createdAtMillis" to System.currentTimeMillis(),
-                "ownerUid" to (currentUid() ?: "")
+                "ownerUid" to (currentOwnerUid() ?: "")
             )
         )
 
@@ -181,7 +284,7 @@ class FirebaseGateway(private val context: Context) {
         if (!isConfigured) return notConfigured()
         return try {
             FirebaseFirestore.getInstance().collection(collection).document(documentId)
-                .set(data, SetOptions.merge()).awaitTask()
+                .set(withOwnerUid(data), SetOptions.merge()).awaitTask()
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -189,19 +292,31 @@ class FirebaseGateway(private val context: Context) {
     }
 
     /**
-     * Live listener for all documents in [collection] owned by the signed-in
-     * user. Both apps sign in with the SAME parent account, so ownerUid
-     * matches on both sides. Returns null when not configured/signed out.
+     * Live listener for all documents in [collection] belonging to the
+     * owning parent account. On the parent phone that is the signed-in
+     * uid; on a paired child phone (anonymous auth) it is the linked
+     * parent uid from preferences — see [currentOwnerUid]. Returns null
+     * when not configured/signed out.
      */
     fun listenOwned(
         collection: String,
         onDocs: (List<Pair<String, Map<String, Any?>>>) -> Unit
     ): ListenerRegistration? {
+        val uid = currentOwnerUid() ?: return null
+        return listenWhere(collection, "ownerUid", uid, onDocs)
+    }
+
+    /** Live listener for documents where [field] == [value]. */
+    fun listenWhere(
+        collection: String,
+        field: String,
+        value: String,
+        onDocs: (List<Pair<String, Map<String, Any?>>>) -> Unit
+    ): ListenerRegistration? {
         if (!isConfigured) return null
-        val uid = currentUid() ?: return null
         return try {
             FirebaseFirestore.getInstance().collection(collection)
-                .whereEqualTo("ownerUid", uid)
+                .whereEqualTo(field, value)
                 .addSnapshotListener { snapshot, _ ->
                     if (snapshot == null) return@addSnapshotListener
                     onDocs(snapshot.documents.map { it.id to (it.data ?: emptyMap()) })
@@ -254,8 +369,52 @@ class FirebaseGateway(private val context: Context) {
         return try {
             val reference = FirebaseFirestore.getInstance().collection(collection)
                 .document(documentId).collection(subcollection).document()
-            reference.set(data).awaitTask()
+            reference.set(withOwnerUid(data)).awaitTask()
             Result.success(reference.id)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** One-shot document read (pairing code / device link lookups). */
+    suspend fun getDocument(collection: String, documentId: String): Result<Map<String, Any?>?> {
+        if (!isConfigured) return notConfigured()
+        return try {
+            val snapshot = FirebaseFirestore.getInstance().collection(collection)
+                .document(documentId).get().awaitTask()
+            Result.success(if (snapshot.exists()) snapshot.data else null)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * One-shot read of every document in [collection] owned by this
+     * family (auto-delete cleanup). Empty when signed out/unconfigured
+     * is a failure so cleanup never reports a fake "0 deleted" success
+     * for cloud data it could not even see.
+     */
+    suspend fun listOwnedDocuments(
+        collection: String
+    ): Result<List<Pair<String, Map<String, Any?>>>> {
+        if (!isConfigured) return notConfigured()
+        val uid = currentOwnerUid()
+            ?: return Result.failure(IllegalStateException("Not signed in."))
+        return try {
+            val snapshot = FirebaseFirestore.getInstance().collection(collection)
+                .whereEqualTo("ownerUid", uid).get().awaitTask()
+            Result.success(snapshot.documents.map { it.id to (it.data ?: emptyMap()) })
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteDocument(collection: String, documentId: String): Result<Unit> {
+        if (!isConfigured) return notConfigured()
+        return try {
+            FirebaseFirestore.getInstance().collection(collection).document(documentId)
+                .delete().awaitTask()
+            Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -271,10 +430,24 @@ class FirebaseGateway(private val context: Context) {
      * [MAX_TRANSFER_BYTES] (8 MB) — larger videos/gallery files fail with a
      * clear message instead of silently breaking.
      */
-    suspend fun uploadBytes(path: String, bytes: ByteArray, contentType: String): Result<String> {
+    suspend fun uploadBytes(
+        path: String,
+        bytes: ByteArray,
+        contentType: String,
+        kind: String = "",
+        deviceId: String = "",
+        commandRemoteId: String = ""
+    ): Result<String> {
         if (!isConfigured) return notConfigured()
-        val uid = currentUid() ?: return Result.failure(
-            IllegalStateException("Not signed in to Firebase. Sign in with the parent account first.")
+        if (currentUid() == null) {
+            return Result.failure(
+                IllegalStateException("Not signed in to Firebase. Pair this device with a parent first.")
+            )
+        }
+        // Child uploads belong to the linked parent account, not to the
+        // child's anonymous uid, so the parent can read them.
+        val uid = currentOwnerUid() ?: return Result.failure(
+            IllegalStateException("Not signed in to Firebase. Pair this device with a parent first.")
         )
         if (bytes.isEmpty()) {
             return Result.failure(IllegalStateException("Nothing to upload (empty file)."))
@@ -290,46 +463,146 @@ class FirebaseGateway(private val context: Context) {
                 )
             )
         }
-        return try {
-            val db = FirebaseFirestore.getInstance()
-            val doc = db.collection("file_transfers").document()
-            val chunkCount = (bytes.size + CHUNK_RAW_BYTES - 1) / CHUNK_RAW_BYTES
-            val name = path.substringAfterLast('/').ifBlank { "file" }
-            // Metadata first: chunk security rules check the parent doc owner.
-            doc.set(
-                mapOf(
-                    "ownerUid" to uid,
-                    "name" to name,
-                    "path" to path,
-                    "mime" to contentType,
-                    "size" to bytes.size.toLong(),
-                    "chunkCount" to chunkCount.toLong(),
-                    "complete" to false,
-                    "createdAtMillis" to System.currentTimeMillis()
-                )
-            ).awaitTask()
-            var index = 0
-            var offset = 0
-            while (offset < bytes.size) {
-                val end = minOf(offset + CHUNK_RAW_BYTES, bytes.size)
-                val chunk = bytes.copyOfRange(offset, end)
-                doc.collection("chunks").document("%05d".format(index)).set(
+        // One automatic retry of the whole transfer (transient network /
+        // Firestore hiccup). A failed attempt leaves only an incomplete
+        // metadata doc (complete=false), which the parent Folder ignores.
+        var lastError: Exception? = null
+        repeat(2) {
+            try {
+                val db = FirebaseFirestore.getInstance()
+                val doc = db.collection("file_transfers").document()
+                val chunkCount = (bytes.size + CHUNK_RAW_BYTES - 1) / CHUNK_RAW_BYTES
+                val name = path.substringAfterLast('/').ifBlank { "file" }
+                val now = System.currentTimeMillis()
+                val resolvedKind = kind.ifBlank { inferMediaKind(path, contentType) }
+                val resolvedDeviceId = deviceId.ifBlank {
+                    try {
+                        context.getSharedPreferences("guardian_identity", Context.MODE_PRIVATE)
+                            .getString("device_id", null) ?: ""
+                    } catch (e: Exception) {
+                        ""
+                    }
+                }
+                // Metadata first: chunk security rules check the parent doc owner.
+                // ownerUid is the PARENT uid (currentOwnerUid), never blank
+                // and never a paired child's anonymous uid.
+                doc.set(
                     mapOf(
-                        "index" to index.toLong(),
-                        "data" to Base64.encodeToString(chunk, Base64.NO_WRAP)
+                        "ownerUid" to uid,
+                        "name" to name,
+                        "path" to path,
+                        "mime" to contentType,
+                        "kind" to resolvedKind,
+                        "deviceId" to resolvedDeviceId,
+                        "commandId" to commandRemoteId,
+                        "size" to bytes.size.toLong(),
+                        "chunkCount" to chunkCount.toLong(),
+                        "complete" to false,
+                        "createdAt" to now,
+                        "createdAtMillis" to now
                     )
                 ).awaitTask()
-                index++
-                offset = end
+                var index = 0
+                var offset = 0
+                while (offset < bytes.size) {
+                    val end = minOf(offset + CHUNK_RAW_BYTES, bytes.size)
+                    val chunk = bytes.copyOfRange(offset, end)
+                    doc.collection("chunks").document("%05d".format(index)).set(
+                        mapOf(
+                            "index" to index.toLong(),
+                            "data" to Base64.encodeToString(chunk, Base64.NO_WRAP)
+                        )
+                    ).awaitTask()
+                    index++
+                    offset = end
+                }
+                doc.set(mapOf("complete" to true), SetOptions.merge()).awaitTask()
+                return Result.success("firestore://file_transfers/${doc.id}")
+            } catch (e: Exception) {
+                lastError = e
             }
-            doc.set(mapOf("complete" to true), SetOptions.merge()).awaitTask()
-            Result.success("firestore://file_transfers/${doc.id}")
+        }
+        return Result.failure(
+            IllegalStateException("Upload failed after retry: ${lastError?.message ?: "unknown error"}")
+        )
+    }
+
+    /** Media kind for Folder grouping, inferred from path/mime when unset. */
+    private fun inferMediaKind(path: String, contentType: String): String = when {
+        path.startsWith("screenshots/") -> "screenshot"
+        path.startsWith("voice/") || contentType.startsWith("audio/") -> "voice"
+        path.startsWith("gallery/") -> "gallery"
+        contentType.startsWith("video/") -> "video"
+        contentType.startsWith("image/") -> "photo"
+        else -> "file"
+    }
+
+    /**
+     * Live listener for the parent Folder: every file_transfers metadata doc
+     * owned by the signed-in parent. Completion filtering is client-side so
+     * no composite Firestore index is needed. Errors are surfaced (unlike
+     * the best-effort listeners) so the Folder can show an error + retry.
+     */
+    fun listenFileTransfers(
+        onDocs: (List<Pair<String, Map<String, Any?>>>) -> Unit,
+        onError: (String) -> Unit
+    ): ListenerRegistration? {
+        if (!isConfigured) {
+            onError("Firebase is not configured on this build.")
+            return null
+        }
+        val uid = currentUid() ?: run {
+            onError("Not signed in. Sign in with the parent account to see the Folder.")
+            return null
+        }
+        return try {
+            FirebaseFirestore.getInstance().collection("file_transfers")
+                .whereEqualTo("ownerUid", uid)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        onError("Folder could not load: ${error.message ?: "Firestore error"}")
+                        return@addSnapshotListener
+                    }
+                    if (snapshot == null) return@addSnapshotListener
+                    onDocs(snapshot.documents.map { it.id to (it.data ?: emptyMap()) })
+                }
         } catch (e: Exception) {
-            Result.failure(IllegalStateException("Upload failed: ${e.message}"))
+            onError("Folder could not load: ${e.message ?: "unknown error"}")
+            null
         }
     }
 
-    suspend fun uploadFile(path: String, file: File, contentType: String): Result<String> {
+    /** Deletes a transfer's chunks + metadata doc (parent Folder delete). */
+    suspend fun deleteFileTransfer(referenceOrFileId: String): Result<Unit> {
+        if (!isConfigured) return notConfigured()
+        val fileId = referenceOrFileId
+            .removePrefix("firestore://file_transfers/")
+            .substringBefore('/').substringBefore('?').trim()
+        if (fileId.isBlank()) {
+            return Result.failure(IllegalStateException("Missing file id."))
+        }
+        return try {
+            val docRef = FirebaseFirestore.getInstance()
+                .collection("file_transfers").document(fileId)
+            val chunks = docRef.collection("chunks").get().awaitTask()
+            for (chunk in chunks.documents) {
+                chunk.reference.delete().awaitTask()
+            }
+            docRef.delete().awaitTask()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Delete failed: ${e.message}"))
+        }
+    }
+
+    suspend fun uploadFile(
+        path: String,
+        file: File,
+        contentType: String,
+        kind: String = "",
+        deviceId: String = "",
+        commandRemoteId: String = ""
+    ): Result<String> {
         if (!file.exists() || file.length() == 0L) {
             return Result.failure(IllegalStateException("Nothing to upload (file missing or empty)."))
         }
@@ -345,7 +618,7 @@ class FirebaseGateway(private val context: Context) {
             )
         }
         return try {
-            uploadBytes(path, file.readBytes(), contentType)
+            uploadBytes(path, file.readBytes(), contentType, kind, deviceId, commandRemoteId)
         } catch (e: Exception) {
             Result.failure(IllegalStateException("Upload failed: ${e.message}"))
         }
@@ -448,6 +721,50 @@ class FirebaseGateway(private val context: Context) {
         } else {
             null
         }
+
+    // ---- v1.4.0 owner identity ----
+    // GuardianPreferences mirrors app_mode / paired_owner_uid into plain
+    // SharedPreferences so every gateway instance (DI singleton, services,
+    // call engine, sync worker) resolves the same owner synchronously.
+
+    private fun identityValue(key: String): String? = try {
+        context.getSharedPreferences("guardian_identity", Context.MODE_PRIVATE)
+            .getString(key, null)?.takeIf { it.isNotBlank() }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Linked parent uid on a paired child device, else null. */
+    fun pairedOwnerUid(): String? =
+        if (identityValue("app_mode") == "CHILD") identityValue("paired_owner_uid") else null
+
+    /**
+     * The parent account uid documents belong to: the linked parent on a
+     * paired child device (auth itself is anonymous there), otherwise the
+     * signed-in uid (parent phone, or a legacy child still signed in with
+     * the parent account).
+     */
+    fun currentOwnerUid(): String? = pairedOwnerUid() ?: currentUid()
+
+    /**
+     * Normalises an outgoing ownerUid field. Once a child is linked, its
+     * writes must carry the parent uid even when callers pass their own
+     * (anonymous) uid or blank — otherwise the parent's ownerUid queries
+     * never see them and Firestore rules reject them. Before linking
+     * (e.g. a pairing request naming the parent) a non-blank ownerUid is
+     * left exactly as the caller set it.
+     */
+    private fun withOwnerUid(data: Map<String, Any>): Map<String, Any> {
+        if (!data.containsKey("ownerUid")) return data
+        val existing = data["ownerUid"] as? String
+        val paired = pairedOwnerUid()
+        val resolved = when {
+            paired != null -> paired
+            !existing.isNullOrBlank() -> existing
+            else -> currentUid() ?: ""
+        }
+        return if (resolved == existing) data else data + ("ownerUid" to resolved)
+    }
 }
 
 suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { continuation ->

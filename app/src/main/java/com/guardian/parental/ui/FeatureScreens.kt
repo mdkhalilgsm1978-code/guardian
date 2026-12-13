@@ -92,12 +92,13 @@ import java.util.Locale
 
 @Composable
 fun PairDeviceScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
-    val context = LocalContext.current
     val pairingCode by viewModel.pairingCode.collectAsStateWithLifecycle()
-    var enteredCode by remember { mutableStateOf("") }
-    var childName by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf<String?>(null) }
-    var isError by remember { mutableStateOf(false) }
+    val disconnectCode by viewModel.disconnectCode.collectAsStateWithLifecycle()
+    val disconnectExpiry by viewModel.disconnectCodeExpiry.collectAsStateWithLifecycle()
+    val remoteConfig by viewModel.remoteConfig.collectAsStateWithLifecycle()
+    val remoteToggles by viewModel.remoteToggles.collectAsStateWithLifecycle()
+    val devices by viewModel.devices.collectAsStateWithLifecycle()
+    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     LaunchedEffect(pairingCode) {
@@ -110,17 +111,26 @@ fun PairDeviceScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
         }
     }
 
+    // Parent-controlled child settings: synced value wins, then the
+    // child-reported state, then the previous default.
+    fun configValue(key: String, default: Boolean): Boolean =
+        remoteConfig[key] ?: remoteToggles[key] ?: default
+
     ScreenScaffold(title = "Pair device", onBack = onBack) {
         Column(
             Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "Pairing needs approval on both devices. Codes expire after 10 minutes.",
+                "On the child phone, choose Child mode and enter your email and " +
+                    "the code below. No parent password is needed on the child " +
+                    "phone, and nothing has to be typed back here — the device " +
+                    "connects automatically. Codes expire after 10 minutes and " +
+                    "work once. Everything Guardian does stays visible on the child phone.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (message != null) {
-                if (isError) ErrorState(message!!) else SectionCard { Text(message!!) }
+            if (statusMessage != null) {
+                SectionCard { Text(statusMessage!!) }
             }
             SectionCard {
                 Text("1. Generate a code for the child device", fontWeight = FontWeight.SemiBold)
@@ -133,6 +143,16 @@ fun PairDeviceScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 pairingCode?.let { code ->
                     Spacer(Modifier.height(16.dp))
                     Text(
+                        "Parent email (enter this on the child phone):",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        viewModel.pairingEmail.ifBlank { "(sign in with your parent account first)" },
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
                         code.code.chunked(3).joinToString(" "),
                         style = MaterialTheme.typography.displaySmall,
                         fontWeight = FontWeight.Bold,
@@ -140,7 +160,8 @@ fun PairDeviceScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     )
                     Text(
                         "Expires ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(code.expiresAtMillis))}. " +
-                            "Enter this code in Guardian Child, or let the child scan the QR.",
+                            "Enter the email and code in Guardian Child mode, or let the child scan the QR " +
+                            "for the code and type the email.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -152,69 +173,157 @@ fun PairDeviceScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                             modifier = Modifier.size(220.dp).clip(RoundedCornerShape(16.dp))
                         )
                     }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Waiting for the child phone… keep Guardian open on both phones. " +
+                            "Connected devices appear under Devices automatically.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                val connected = devices.filter { it.paired && !it.revoked }
+                if (connected.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("Connected devices", fontWeight = FontWeight.SemiBold)
+                    connected.forEach { device ->
+                        Text(
+                            "• ${device.deviceName}" +
+                                if (device.model.isNotBlank()) " (${device.model})" else "",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             SectionCard {
-                Text("2. Approve pairing", fontWeight = FontWeight.SemiBold)
+                Text("2. Disconnect code (parent PIN)", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Confirm the code shown on the child device, name the device, then approve.",
+                    "The child phone needs this 6-digit code to disconnect, switch " +
+                        "mode, or change locked settings. Keep it private. Only a " +
+                        "hashed copy syncs to the child phone. Generate a new code " +
+                        "any time — the old one stops working.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = childName, onValueChange = { childName = it },
-                    label = { Text("Child device name (e.g. Ayaan's phone)") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = enteredCode,
-                    onValueChange = { enteredCode = it.filter { c -> c.isDigit() }.take(6) },
-                    label = { Text("6-digit code from child device") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(), singleLine = true
-                )
-                Spacer(Modifier.height(12.dp))
                 SecondaryButton(
-                    text = "Scan QR code instead",
-                    onClick = {
-                        val activity = context as? FragmentActivity
-                        if (activity == null) {
-                            message = "QR scanning is unavailable here."
-                            isError = true
-                        } else {
-                            GmsBarcodeScanning.getClient(activity).startScan()
-                                .addOnSuccessListener { barcode ->
-                                    enteredCode = viewModel.pairingManager.normalize(barcode.rawValue ?: "")
-                                    message = "QR scanned. Check the code, then approve pairing."
-                                    isError = false
-                                }
-                                .addOnFailureListener { error ->
-                                    message = "Scan failed: ${error.message}"
-                                    isError = true
-                                }
-                                .addOnCanceledListener {
-                                    message = "Scan cancelled."
-                                    isError = false
-                                }
-                        }
-                    },
+                    text = if (disconnectExpiry > 0L) "Generate new disconnect code"
+                    else "Generate disconnect code",
+                    onClick = { viewModel.generateDisconnectCode() },
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(8.dp))
-                PremiumButton(
-                    text = "Approve pairing",
-                    onClick = {
-                        viewModel.approvePairing(enteredCode, childName) { success, text ->
-                            message = text
-                            isError = !success
-                            if (success) enteredCode = ""
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Filled.Check
+                disconnectCode?.let { code ->
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        code.code.chunked(3).joinToString(" "),
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = GuardianColors.Accent
+                    )
+                    Text(
+                        "Write this down now — it is shown only here. Valid until " +
+                            SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+                                .format(Date(code.expiresAtMillis)) + ".",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } ?: if (disconnectExpiry > 0L) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "A disconnect code is active until " +
+                            SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+                                .format(Date(disconnectExpiry)) +
+                            ". Generate a new one if it was shared or forgotten.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            SectionCard {
+                Text("3. Child settings (parent-controlled)", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "These apply on the child phone automatically. On the child " +
+                        "phone they are locked — changing them there needs the " +
+                        "disconnect code above. Anything left OFF still asks the " +
+                        "child first with an Approve/Deny dialog, and every remote " +
+                        "action shows a notification on the child phone.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                SettingToggleRow(
+                    title = "Pause all remote features",
+                    subtitle = "While ON, parent remote requests are blocked on the child phone",
+                    checked = configValue("remotePaused", false),
+                    onCheckedChange = { viewModel.setRemoteConfigValue("remotePaused", it) }
+                )
+                SettingToggleRow(
+                    title = "Auto-approve screenshots",
+                    subtitle = "Screenshot requests skip the Guardian dialog (Android still asks)",
+                    checked = configValue("autoScreenshot", false),
+                    onCheckedChange = { viewModel.setRemoteConfigValue("autoScreenshot", it) }
+                )
+                SettingToggleRow(
+                    title = "Auto-approve photo/video requests",
+                    subtitle = "The system camera opens directly; the child still takes the photo/video",
+                    checked = configValue("autoPhotoVideo", false),
+                    onCheckedChange = { viewModel.setRemoteConfigValue("autoPhotoVideo", it) }
+                )
+                SettingToggleRow(
+                    title = "Gallery sharing",
+                    subtitle = "Sync the gallery index and download requested files",
+                    checked = configValue("gallerySharing", false),
+                    onCheckedChange = { viewModel.setRemoteConfigValue("gallerySharing", it) }
+                )
+                SettingToggleRow(
+                    title = "Flashlight control",
+                    subtitle = "Turn the flashlight on/off without asking (notification shown)",
+                    checked = configValue("flashlightControl", false),
+                    onCheckedChange = { viewModel.setRemoteConfigValue("flashlightControl", it) }
+                )
+                SettingToggleRow(
+                    title = "Open-app control",
+                    subtitle = "Open apps on the child phone without asking (notification shown)",
+                    checked = configValue("openAppControl", false),
+                    onCheckedChange = { viewModel.setRemoteConfigValue("openAppControl", it) }
+                )
+                SettingToggleRow(
+                    title = "Screen-share auto-accept",
+                    subtitle = "Screen-share requests skip the Guardian dialog (Android still asks)",
+                    checked = configValue("screenShareAuto", false),
+                    onCheckedChange = { viewModel.setRemoteConfigValue("screenShareAuto", it) }
+                )
+                SettingToggleRow(
+                    title = "Call auto-answer",
+                    subtitle = "Calls answer automatically if microphone permission is granted",
+                    checked = configValue("callAutoAnswer", false),
+                    onCheckedChange = { viewModel.setRemoteConfigValue("callAutoAnswer", it) }
+                )
+                SettingToggleRow(
+                    title = "Background connection",
+                    subtitle = "Requests arrive instantly, even with the screen off " +
+                        "(minimal silent notification stays visible, as Android requires)",
+                    checked = configValue("backgroundConnection", true),
+                    onCheckedChange = { viewModel.setRemoteConfigValue("backgroundConnection", it) }
+                )
+                SettingToggleRow(
+                    title = "Website filter",
+                    subtitle = "Visible DNS filter (VPN). Android still asks the child " +
+                        "for VPN permission before it can run",
+                    checked = configValue("filterVpnEnabled", false),
+                    onCheckedChange = { viewModel.setRemoteConfigValue("filterVpnEnabled", it) }
+                )
+                SettingToggleRow(
+                    title = "Location sharing",
+                    subtitle = "Child phone shares its location with you",
+                    checked = configValue("locationSharing", false),
+                    onCheckedChange = { viewModel.setRemoteConfigValue("locationSharing", it) }
+                )
+                SettingToggleRow(
+                    title = "Location history",
+                    subtitle = "Save a location point about every 15 minutes while sharing is on",
+                    checked = configValue("locationHistory", true),
+                    onCheckedChange = { viewModel.setRemoteConfigValue("locationHistory", it) }
                 )
             }
         }
@@ -896,8 +1005,8 @@ fun AppsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
             GSectionHeader("Apps on child device")
             Text(
-                "\"Open on child\" asks the child device to open that app. The child " +
-                    "sees a notification and may need to tap it — nothing opens silently.",
+                "\"Open on child\" asks the child phone to open that app. " +
+                    "If auto-approve is off, it waits in Approvals on the child phone.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -906,9 +1015,8 @@ fun AppsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     GPill("UNAVAILABLE", GuardianColors.Warning)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "No child-device apps synced yet. Open Guardian Child on the " +
-                            "child device once (signed in with the same parent account) " +
-                            "so it can share its app list, or request a sync below.",
+                        "No child apps synced yet. Open Guardian on the child " +
+                            "phone (paired with your email + code), or request a sync.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(12.dp))

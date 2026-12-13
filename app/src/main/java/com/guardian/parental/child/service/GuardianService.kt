@@ -41,18 +41,58 @@ import javax.inject.Inject
 
 /**
  * Bridge between the foreground service (screen-off execution) and the
- * Child UI (approval dialogs / system consent launchers). Exactly one
+ * Child UI (approval inbox / system consent launchers). Exactly one
  * command handler is registered with the repository at a time; the service
  * dispatcher delegates to the UI handler while the UI is alive, otherwise
- * executes background-capable commands itself and wakes the screen with a
- * full-screen notification for approval/camera/call requests.
+ * executes background-capable commands itself. Approval requests wait in
+ * the in-app Approvals inbox (badge + dialog when Guardian is open) with
+ * NO system notification; only calls/dial requests wake the phone.
  */
 object ChildCommandBridge {
     @Volatile
     var uiHandler: ((RemoteCommand) -> Unit)? = null
 
-    val pendingApproval = MutableStateFlow<RemoteCommand?>(null)
+    /**
+     * True only while the Child UI activity is actually started/foreground.
+     * A registered [uiHandler] alone does NOT mean the UI can launch the
+     * camera/consent screens: the ViewModel (and its handler) survives
+     * backgrounding, and launching ActivityResult flows from a stopped
+     * activity silently does nothing — the auto-approve camera bug. The
+     * service dispatcher must check this, not just handler presence.
+     */
+    @Volatile
+    var uiForeground: Boolean = false
+
+    /** Service-side dispatcher, for handing commands back when UI dies. */
+    @Volatile
+    var backgroundHandler: ((RemoteCommand) -> Unit)? = null
+
+    /**
+     * Approval inbox: every request waiting for the child's decision, in
+     * arrival order. In-app only — no system notification is posted for
+     * these. Deduped by remoteId so a redelivered command can't double up.
+     */
+    val pendingApprovals = MutableStateFlow<List<RemoteCommand>>(emptyList())
+
+    fun enqueueApproval(command: RemoteCommand) {
+        pendingApprovals.value = pendingApprovals.value
+            .filterNot { it.remoteId.isNotBlank() && it.remoteId == command.remoteId } + command
+    }
+
+    fun removeApproval(command: RemoteCommand) {
+        pendingApprovals.value = pendingApprovals.value.filterNot {
+            it === command ||
+                (it.remoteId.isNotBlank() && it.remoteId == command.remoteId)
+        }
+    }
+
+    fun clearApprovals() {
+        pendingApprovals.value = emptyList()
+    }
+
     val autoAction = MutableStateFlow<RemoteCommand?>(null)
+    /** Approved from the inbox; ChildApp root launches the system UI. */
+    val approvedAction = MutableStateFlow<RemoteCommand?>(null)
 }
 
 /**
@@ -72,6 +112,9 @@ class GuardianService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var periodicJob: kotlinx.coroutines.Job? = null
+    private val backgroundDispatch: (RemoteCommand) -> Unit = { command ->
+        scope.launch { executeInBackground(command) }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -88,7 +131,8 @@ class GuardianService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
         isRunning = true
-        // Register dispatcher; if UI handler is alive it receives commands,
+        ChildCommandBridge.backgroundHandler = backgroundDispatch
+        // Register dispatcher; a foreground UI receives commands directly,
         // otherwise this service executes/wakes as appropriate.
         repository.startLiveSync("CHILD") { command -> dispatch(command) }
         scope.launch { publishStatus() }
@@ -114,6 +158,9 @@ class GuardianService : Service() {
         isRunning = false
         periodicJob?.cancel()
         periodicJob = null
+        if (ChildCommandBridge.backgroundHandler === backgroundDispatch) {
+            ChildCommandBridge.backgroundHandler = null
+        }
         super.onDestroy()
     }
 
@@ -164,11 +211,64 @@ class GuardianService : Service() {
 
     private fun dispatch(command: RemoteCommand) {
         val ui = ChildCommandBridge.uiHandler
-        if (ui != null) {
+        // Only delegate to the UI while it is genuinely foreground. A
+        // backgrounded-but-alive UI cannot open the camera/consent screen,
+        // so those commands must go through the wake-up path below.
+        if (ui != null && ChildCommandBridge.uiForeground) {
             ui(command)
             return
         }
         scope.launch { executeInBackground(command) }
+    }
+
+    /**
+     * Best-effort bring Guardian to the front for a visible request, in
+     * addition to the full-screen-intent notification. Android background
+     * activity-launch rules may block this on some versions/OEMs; the
+     * full-screen notification remains the fallback the child can tap.
+     */
+    private fun bringGuardianToFront(command: RemoteCommand) {
+        try {
+            startActivity(
+                Intent(this, MainActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                    putExtra("guardian_command_remote_id", command.remoteId)
+                    putExtra("guardian_command_type", command.type)
+                }
+            )
+        } catch (e: Exception) {
+            // Blocked by background-launch rules; notification still shows.
+        }
+    }
+
+    /**
+     * Fails a UI/consent command visibly if it is still Pending/Processing
+     * after 4 minutes (phone stayed locked, prompt never finished), so the
+     * parent Folder shows the failure instead of waiting forever.
+     */
+    private fun watchMediaCommand(command: RemoteCommand) {
+        if (command.remoteId.isBlank()) return
+        scope.launch {
+            kotlinx.coroutines.delay(4 * 60 * 1000L)
+            val status = try {
+                repository.commandStatus(command.remoteId)
+            } catch (e: Exception) {
+                null
+            }
+            if (status == "Pending" || status == "Processing") {
+                report(
+                    command, "Failed",
+                    resultText = "Not completed on the child device within " +
+                        "4 minutes. Guardian may not have been opened, the " +
+                        "phone stayed locked, or Android's permission/camera " +
+                        "screen was not finished. Please send the request again."
+                )
+            }
+        }
     }
 
     private var lastRingingCallId: String? = null
@@ -178,7 +278,9 @@ class GuardianService : Service() {
             repository.incomingCall.collect { signal ->
                 if (signal == null || signal.callId == lastRingingCallId) return@collect
                 lastRingingCallId = signal.callId
-                if (ChildCommandBridge.uiHandler == null) {
+                if (ChildCommandBridge.uiHandler == null ||
+                    !ChildCommandBridge.uiForeground
+                ) {
                     NotificationHelper.showFullScreenAlert(
                         this@GuardianService,
                         "Parent is calling",
@@ -241,16 +343,19 @@ class GuardianService : Service() {
                 networkType = info.networkType,
                 toggles = currentToggles()
             )
+            repository.publishChecklist(
+                deviceId, SetupChecklist.evaluate(this)
+            )
         } catch (e: Exception) {
             // Best effort.
         }
     }
 
     /**
-     * Screen-off execution. Background-capable commands run now (visible
-     * notification). Approval/camera/call/screen requests wake the phone
-     * with a full-screen notification; Android still requires its own
-     * consent/camera UI and possibly unlock — that cannot be bypassed.
+     * Screen-off execution. Background-capable commands run now.
+     * Approval requests wait in the in-app inbox with no notification;
+     * auto-approved camera/screen requests and calls wake the phone
+     * because Android requires its own consent/camera UI.
      */
     private suspend fun executeInBackground(command: RemoteCommand) = withWakeLock {
         try {
@@ -270,7 +375,7 @@ class GuardianService : Service() {
                 if (!number.matches(Regex("^\\+?[0-9]{3,15}$"))) {
                     report(command, "Failed", resultText = "Invalid phone number in call request.")
                 } else {
-                    ChildCommandBridge.pendingApproval.value = command.copy(payload = number)
+                    ChildCommandBridge.enqueueApproval(command.copy(payload = number))
                     NotificationHelper.showFullScreenAlert(
                         this,
                         "Parent wants you to call $number",
@@ -297,7 +402,11 @@ class GuardianService : Service() {
             when {
                 needsUi && toggleOn == true -> {
                     // Auto-approved, but Android consent/camera must show:
-                    // wake the phone and let the UI launch the system screen.
+                    // wake the phone and let the UI launch the visible
+                    // camera/consent screen. Processing + watchdog mean
+                    // the parent always sees progress or a clear failure.
+                    report(command, "Processing")
+                    watchMediaCommand(command)
                     ChildCommandBridge.autoAction.value = command
                     NotificationHelper.showFullScreenAlert(
                         this,
@@ -305,14 +414,23 @@ class GuardianService : Service() {
                         "Your phone woke up because Android must show its own " +
                             "permission/camera screen. Nothing is captured secretly."
                     )
+                    bringGuardianToFront(command)
                 }
                 needsUi || toggleOn == false -> {
-                    ChildCommandBridge.pendingApproval.value = command
-                    NotificationHelper.showFullScreenAlert(
-                        this,
-                        "Parent request needs your approval",
-                        "Open Guardian to approve or decline. Nothing happens without your approval."
-                    )
+                    // In-app only: wait in the Approvals inbox (badge +
+                    // dialog next time Guardian is open). No system
+                    // notification, no wake-up, no 4-minute watchdog —
+                    // the child decides when they open Guardian. Calls
+                    // are the exception: they still ring/wake the phone.
+                    ChildCommandBridge.enqueueApproval(command)
+                    if (command.type == "CALL_REQUEST" || command.type == "CALL") {
+                        NotificationHelper.showFullScreenAlert(
+                            this,
+                            "Parent wants to call you",
+                            "Open Guardian to accept or decline. Microphone only turns on if you accept."
+                        )
+                        bringGuardianToFront(command)
+                    }
                 }
                 else -> {
                     report(command, "Processing")
@@ -521,7 +639,10 @@ class GuardianService : Service() {
                 if (file == null) {
                     report(command, "Failed", resultText = "Could not read $displayName on the child device.")
                 } else {
-                    val uploaded = repository.firebase.uploadFile("gallery/${file.name}", file, mimeType)
+                    val uploaded = repository.uploadMediaFile(
+                        "gallery/${file.name}", file, mimeType,
+                        kind = "gallery", commandRemoteId = command.remoteId
+                    )
                     val url = uploaded.getOrNull()
                     if (url != null) {
                         report(command, "Completed", resultUrl = url, resultText = "Uploaded $displayName.")
@@ -612,10 +733,11 @@ class GuardianMessagingService : FirebaseMessagingService() {
         val type = message.data["type"] ?: ""
         if (type == "command" || type == "call") {
             GuardianService.start(this)
-            NotificationHelper.showAlert(
-                this, "Guardian",
-                if (type == "call") "Incoming Guardian call…" else "New Guardian request from your parent."
-            )
+            // Approvals are in-app only (inbox + badge): no system
+            // notification for commands. Calls still notify.
+            if (type == "call") {
+                NotificationHelper.showAlert(this, "Guardian", "Incoming Guardian call…")
+            }
         }
     }
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Minimal policies on purpose: Guardian only needs the uninstall
+     block that comes with being an active device admin. force-lock is
+     the least-privilege policy Android accepts here; Guardian never
+     calls lockNow/wipe. No password, camera, encryption or wipe
+     policies are requested. -->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies>
+        <force-lock />
+    </uses-policies>
+</device-admin>

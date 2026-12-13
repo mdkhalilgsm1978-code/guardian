@@ -173,6 +173,9 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
 
         StatusMessageCard(viewModel)
 
+        // In-app update banner (only when a newer release exists).
+        UpdateBanner(viewModel)
+
         // Connected child device.
         GSectionHeader(
             tr(lang, "connected_child_device", "Connected Child Device", "সংযুক্ত শিশুর ডিভাইস"),
@@ -601,6 +604,7 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
     val info by viewModel.deviceInfo.collectAsStateWithLifecycle()
     val pending by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
     val lastSync by viewModel.lastSyncMillis.collectAsStateWithLifecycle()
+    val checklists by viewModel.deviceChecklists.collectAsStateWithLifecycle()
     var deviceToUnlink by remember { mutableStateOf<PairedDevice?>(null) }
     var deviceToRevoke by remember { mutableStateOf<PairedDevice?>(null) }
 
@@ -725,6 +729,14 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )
+                        // Child setup checklist ticks (synced).
+                        if (!device.revoked) {
+                            val checklist = checklists[device.deviceId]
+                            ChecklistTicks(
+                                items = checklist?.items,
+                                updatedAtMillis = checklist?.updatedAtMillis ?: 0L
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SecondaryButton(
                                 text = "View Details",

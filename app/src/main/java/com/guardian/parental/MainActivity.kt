@@ -84,7 +84,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Wake/show for incoming call & approval full-screen notifications.
+        // Wake/show for incoming-call full-screen notifications.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -157,9 +157,8 @@ fun ModeChooserScreen(onChoose: (String) -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "One app for the whole family. Install Guardian on both phones, " +
-                        "then choose the mode for this phone. Nothing is hidden — " +
-                        "sharing is always visible and can be turned off.",
+                    "Install Guardian on both phones, then choose the mode " +
+                        "for this phone. Nothing is hidden.",
                     color = GuardianColors.SecondaryText,
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium
@@ -191,8 +190,7 @@ fun ModeChooserScreen(onChoose: (String) -> Unit) {
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "See shared location, screen time, messages and alerts, and send " +
-                            "visible requests (flashlight, screenshot, photo, open app…).",
+                        "Location, screen time, messages, alerts and visible requests.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -229,8 +227,7 @@ fun ModeChooserScreen(onChoose: (String) -> Unit) {
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "Connect to your parent, see exactly what is shared, approve " +
-                            "requests, and stop sharing anytime.",
+                        "Connect to your parent, approve requests, stop sharing anytime.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )

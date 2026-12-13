@@ -56,6 +56,34 @@ class GuardianPreferences(private val context: Context) {
         val GEOFENCE_STATE = stringPreferencesKey("geofence_state") // e.g. inside/outside + place key
         val LOCATION_HISTORY_ENABLED = booleanPreferencesKey("location_history_enabled")
         val FILTER_VPN_ENABLED = booleanPreferencesKey("filter_vpn_enabled")
+        // Parent Folder items deleted/hidden locally (comma-separated fileIds).
+        val HIDDEN_FOLDER_IDS = stringPreferencesKey("hidden_folder_ids")
+        // v1.4.0 pairing: child signs in anonymously and is linked to the
+        // parent account; these identify that link on this device.
+        val PAIRED_OWNER_UID = stringPreferencesKey("paired_owner_uid")
+        val PAIRED_PARENT_EMAIL = stringPreferencesKey("paired_parent_email")
+        val PENDING_PARENT_EMAIL = stringPreferencesKey("pending_parent_email")
+        // Synced parent disconnect/PIN code, hash+salt+expiry only.
+        val DISCONNECT_HASH = stringPreferencesKey("disconnect_code_hash")
+        val DISCONNECT_SALT = stringPreferencesKey("disconnect_code_salt")
+        val DISCONNECT_EXPIRY = longPreferencesKey("disconnect_code_expiry")
+        // v1.4.0 Part D: parent app-lock PIN (separate from the vault PIN
+        // above and from the child disconnect code). Hash + salt only.
+        val PARENT_LOCK_HASH = stringPreferencesKey("parent_lock_pin_hash")
+        val PARENT_LOCK_SALT = stringPreferencesKey("parent_lock_pin_salt")
+        // Minutes in background before re-lock; -1 = never re-lock.
+        val PARENT_LOCK_TIMEOUT = intPreferencesKey("parent_lock_timeout_minutes")
+        val PARENT_LOCK_BIOMETRIC = booleanPreferencesKey("parent_lock_biometric")
+        // Auto-delete retention: 7/30/90 days, -1 = never. Default 30.
+        val DATA_RETENTION_DAYS = intPreferencesKey("data_retention_days")
+        val LAST_CLEANUP = longPreferencesKey("last_cleanup_millis")
+        val LAST_CLEANUP_REPORT = stringPreferencesKey("last_cleanup_report")
+        // In-app update check cache (GitHub Releases, no token).
+        val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_millis")
+        val LATEST_VERSION_TAG = stringPreferencesKey("latest_version_tag")
+        val LATEST_APK_URL = stringPreferencesKey("latest_apk_url")
+        val LATEST_RELEASE_URL = stringPreferencesKey("latest_release_url")
+        val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
     }
 
     val darkMode: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.DARK_MODE] ?: true }
@@ -122,6 +150,50 @@ class GuardianPreferences(private val context: Context) {
     /** Web-filter VPN toggle (child-side, visible; default OFF). */
     val filterVpnEnabled: Flow<Boolean> =
         context.guardianDataStore.data.map { it[Keys.FILTER_VPN_ENABLED] ?: false }
+    /** Folder fileIds the parent deleted/hid on this device. */
+    val hiddenFolderIds: Flow<Set<String>> = context.guardianDataStore.data.map { prefs ->
+        prefs[Keys.HIDDEN_FOLDER_IDS]?.split(',')?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+    }
+    /** Parent account uid this child device is linked to (null = not linked). */
+    val pairedOwnerUid: Flow<String?> = context.guardianDataStore.data.map { it[Keys.PAIRED_OWNER_UID] }
+    val pairedParentEmail: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.PAIRED_PARENT_EMAIL] }
+    val pendingParentEmail: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.PENDING_PARENT_EMAIL] }
+    val disconnectCodeHash: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.DISCONNECT_HASH] }
+    val disconnectCodeSalt: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.DISCONNECT_SALT] }
+    val disconnectCodeExpiry: Flow<Long> =
+        context.guardianDataStore.data.map { it[Keys.DISCONNECT_EXPIRY] ?: 0L }
+    /** Parent app-lock PIN hash/salt (null = no lock PIN set). */
+    val parentLockPinHash: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.PARENT_LOCK_HASH] }
+    val parentLockPinSalt: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.PARENT_LOCK_SALT] }
+    /** Re-lock after this many minutes in background; -1 = never. */
+    val parentLockTimeoutMinutes: Flow<Int> =
+        context.guardianDataStore.data.map { it[Keys.PARENT_LOCK_TIMEOUT] ?: 2 }
+    val parentLockBiometric: Flow<Boolean> =
+        context.guardianDataStore.data.map { it[Keys.PARENT_LOCK_BIOMETRIC] ?: true }
+    /** Auto-delete old location/Folder/alerts after N days; -1 = never. */
+    val dataRetentionDays: Flow<Int> =
+        context.guardianDataStore.data.map { it[Keys.DATA_RETENTION_DAYS] ?: 30 }
+    val lastCleanupMillis: Flow<Long> =
+        context.guardianDataStore.data.map { it[Keys.LAST_CLEANUP] ?: 0L }
+    val lastCleanupReport: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.LAST_CLEANUP_REPORT] }
+    val lastUpdateCheckMillis: Flow<Long> =
+        context.guardianDataStore.data.map { it[Keys.LAST_UPDATE_CHECK] ?: 0L }
+    val latestVersionTag: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.LATEST_VERSION_TAG] }
+    val latestApkUrl: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.LATEST_APK_URL] }
+    val latestReleaseUrl: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.LATEST_RELEASE_URL] }
+    val dismissedUpdateTag: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.DISMISSED_UPDATE_TAG] }
 
     suspend fun setDarkMode(value: Boolean) = edit {
         it[Keys.DARK_MODE] = value
@@ -175,7 +247,10 @@ class GuardianPreferences(private val context: Context) {
     suspend fun setPairedParentName(value: String?) = edit {
         if (value == null) it.remove(Keys.PAIRED_PARENT_NAME) else it[Keys.PAIRED_PARENT_NAME] = value
     }
-    suspend fun setDeviceId(value: String) = edit { it[Keys.DEVICE_ID] = value }
+    suspend fun setDeviceId(value: String) {
+        mirrorIdentity("device_id", value)
+        edit { it[Keys.DEVICE_ID] = value }
+    }
     suspend fun setRemotePaused(value: Boolean) = edit { it[Keys.REMOTE_PAUSED] = value }
     suspend fun setAutoScreenshot(value: Boolean) = edit { it[Keys.AUTO_SCREENSHOT] = value }
     suspend fun setAutoPhotoVideo(value: Boolean) = edit { it[Keys.AUTO_PHOTO_VIDEO] = value }
@@ -188,8 +263,91 @@ class GuardianPreferences(private val context: Context) {
     suspend fun setParentPhone(value: String?) = edit {
         if (value.isNullOrBlank()) it.remove(Keys.PARENT_PHONE) else it[Keys.PARENT_PHONE] = value
     }
-    suspend fun setAppMode(value: String?) = edit {
-        if (value == null) it.remove(Keys.APP_MODE) else it[Keys.APP_MODE] = value
+    suspend fun setAppMode(value: String?) {
+        mirrorIdentity("app_mode", value)
+        edit {
+            if (value == null) it.remove(Keys.APP_MODE) else it[Keys.APP_MODE] = value
+        }
+    }
+
+    suspend fun setPairedOwner(ownerUid: String?, parentEmail: String?) {
+        mirrorIdentity("paired_owner_uid", ownerUid)
+        mirrorIdentity("paired_parent_email", parentEmail)
+        edit {
+            if (ownerUid.isNullOrBlank()) it.remove(Keys.PAIRED_OWNER_UID)
+            else it[Keys.PAIRED_OWNER_UID] = ownerUid
+            if (parentEmail.isNullOrBlank()) it.remove(Keys.PAIRED_PARENT_EMAIL)
+            else it[Keys.PAIRED_PARENT_EMAIL] = parentEmail
+            it.remove(Keys.PENDING_PARENT_EMAIL)
+        }
+    }
+
+    suspend fun setPendingParentEmail(value: String?) = edit {
+        if (value.isNullOrBlank()) it.remove(Keys.PENDING_PARENT_EMAIL)
+        else it[Keys.PENDING_PARENT_EMAIL] = value
+    }
+
+    suspend fun setDisconnectCode(hash: String?, salt: String?, expiryMillis: Long) = edit {
+        if (hash.isNullOrBlank()) it.remove(Keys.DISCONNECT_HASH) else it[Keys.DISCONNECT_HASH] = hash
+        if (salt.isNullOrBlank()) it.remove(Keys.DISCONNECT_SALT) else it[Keys.DISCONNECT_SALT] = salt
+        it[Keys.DISCONNECT_EXPIRY] = expiryMillis
+    }
+
+    suspend fun setParentLockPin(hash: String?, salt: String?) = edit {
+        if (hash.isNullOrBlank()) it.remove(Keys.PARENT_LOCK_HASH)
+        else it[Keys.PARENT_LOCK_HASH] = hash
+        if (salt.isNullOrBlank()) it.remove(Keys.PARENT_LOCK_SALT)
+        else it[Keys.PARENT_LOCK_SALT] = salt
+    }
+    suspend fun setParentLockTimeoutMinutes(value: Int) =
+        edit { it[Keys.PARENT_LOCK_TIMEOUT] = value }
+    suspend fun setParentLockBiometric(value: Boolean) =
+        edit { it[Keys.PARENT_LOCK_BIOMETRIC] = value }
+    suspend fun setDataRetentionDays(value: Int) =
+        edit { it[Keys.DATA_RETENTION_DAYS] = value }
+    suspend fun setLastCleanup(millis: Long, report: String) = edit {
+        it[Keys.LAST_CLEANUP] = millis
+        it[Keys.LAST_CLEANUP_REPORT] = report
+    }
+    suspend fun setUpdateCheckCache(
+        checkedMillis: Long, tag: String?, apkUrl: String?, releaseUrl: String?
+    ) = edit {
+        it[Keys.LAST_UPDATE_CHECK] = checkedMillis
+        if (tag.isNullOrBlank()) it.remove(Keys.LATEST_VERSION_TAG)
+        else it[Keys.LATEST_VERSION_TAG] = tag
+        if (apkUrl.isNullOrBlank()) it.remove(Keys.LATEST_APK_URL)
+        else it[Keys.LATEST_APK_URL] = apkUrl
+        if (releaseUrl.isNullOrBlank()) it.remove(Keys.LATEST_RELEASE_URL)
+        else it[Keys.LATEST_RELEASE_URL] = releaseUrl
+    }
+    suspend fun setDismissedUpdateTag(value: String?) = edit {
+        if (value.isNullOrBlank()) it.remove(Keys.DISMISSED_UPDATE_TAG)
+        else it[Keys.DISMISSED_UPDATE_TAG] = value
+    }
+
+    suspend fun setHiddenFolderIds(value: Set<String>) = edit {
+        it[Keys.HIDDEN_FOLDER_IDS] = value.map { id -> id.trim() }
+            .filter { id -> id.isNotEmpty() }.distinct().joinToString(",")
+    }
+
+    /**
+     * Synchronous mirror of the few identity fields FirebaseGateway needs
+     * before any coroutine can read DataStore. Gateway instances are also
+     * created directly by services, so this keeps every instance agreeing
+     * on which parent account (ownerUid) child writes belong to.
+     */
+    private fun mirrorIdentity(key: String, value: String?) {
+        try {
+            val prefs = context.getSharedPreferences(IDENTITY_PREFS, Context.MODE_PRIVATE)
+            if (value.isNullOrBlank()) prefs.edit().remove(key).apply()
+            else prefs.edit().putString(key, value).apply()
+        } catch (e: Exception) {
+            // DataStore remains the source of truth.
+        }
+    }
+
+    companion object {
+        const val IDENTITY_PREFS = "guardian_identity"
     }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {

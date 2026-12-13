@@ -99,3 +99,25 @@ in-app message.
 - For reliable screen-off delivery on the child phone: allow ignoring
   battery optimizations and (Android 14+) full-screen notifications for
   Guardian — buttons are in Child Settings > Background connection.
+
+## 9. v1.4.0: anonymous child auth + republish rules (required)
+
+Pairing changed in v1.4.0: the child phone signs in **anonymously**
+(no parent password on the child phone) and links to the parent
+account via `device_links/{childUid}` after entering the parent email
++ 6-digit code. Two console steps are required, once:
+
+1. **Authentication > Sign-in method > Anonymous > Enable.**
+   (Email/Password stays enabled for the parent account, which also
+   gets a real email-verification link on register/login.)
+2. **Firestore Database > Rules:** paste the updated
+   `backend/firebase/firestore.rules` and **Publish**. This covers
+   `pairing_codes`, `pairing_requests`, `device_links`,
+   `device_pairs`, parent-only `safety_rules/remote_config`
+   (disconnect-code hash + retention), the setup checklist inside
+   `device_status/{deviceId}.checklist`, and `file_transfers` delete
+   = canAccess so auto-delete retention can run on the child phone.
+
+No new collections and no Firebase Storage/Blaze are needed for the
+v1.4.0 essentials (app lock, update check, checklist, auto-delete,
+uninstall protection are on-device or reuse the collections above).

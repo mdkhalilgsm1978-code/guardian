@@ -2,6 +2,8 @@ package com.guardian.core.data
 
 import com.google.firebase.firestore.ListenerRegistration
 import com.guardian.core.firebase.FirebaseGateway
+import com.guardian.core.pairing.PairingManager
+import com.guardian.core.security.PasswordHasher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -9,6 +11,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
@@ -20,6 +24,40 @@ data class SharingFrame(
     val active: Boolean,
     val deviceId: String,
     val updatedAtMillis: Long
+)
+
+/** Child pairing link state, driven by device_links/{childUid}. */
+data class PairingLinkState(
+    val connected: Boolean = false,
+    val waiting: Boolean = false,
+    val revoked: Boolean = false,
+    val parentEmail: String = "",
+    val ownerUid: String = "",
+    val deviceId: String = ""
+)
+
+/**
+ * One completed file_transfers item for the parent Folder (screenshot /
+ * photo / video / voice / gallery). [reference] is the
+ * "firestore://file_transfers/<fileId>" string used to resolve bytes.
+ */
+data class FolderMediaItem(
+    val fileId: String,
+    val reference: String,
+    val name: String,
+    val kind: String, // screenshot | photo | video | voice | gallery | file
+    val mimeType: String,
+    val sizeBytes: Long,
+    val createdAtMillis: Long,
+    val deviceId: String = "",
+    val commandRemoteId: String = ""
+)
+
+/** Child setup-checklist ticks as synced in device_status/{deviceId}. */
+data class DeviceChecklist(
+    val deviceId: String,
+    val items: Map<String, Boolean> = emptyMap(),
+    val updatedAtMillis: Long = 0L
 )
 
 /** A ringing/ongoing Guardian call signalled through Firestore. */
@@ -40,7 +78,22 @@ class GuardianRepository(
     val preferences: GuardianPreferences,
     val firebase: FirebaseGateway
 ) {
+    /**
+     * Paired devices, de-duplicated by stable deviceId (latest record
+     * wins). Legacy rows created before v1.4.0 — when every pairing
+     * attempt invented a fresh deviceId — can still exist in Room; the
+     * UI must never show the same physical phone twice.
+     */
     val devices: Flow<List<PairedDevice>> = database.pairedDeviceDao().observeAll()
+        .map { list ->
+            list.groupBy { it.deviceId }
+                .values.map { group ->
+                    group.maxWithOrNull(
+                        compareBy<PairedDevice> { it.lastSyncMillis }.thenBy { it.pairedAtMillis }
+                    )!!
+                }
+                .sortedByDescending { it.pairedAtMillis }
+        }
     val alerts: Flow<List<SafetyAlert>> = database.alertDao().observeAll()
     val commands: Flow<List<RemoteCommand>> = database.remoteCommandDao().observeAll()
     val sharedFiles: Flow<List<SharedFile>> = database.sharedFileDao().observeAll()
@@ -55,6 +108,7 @@ class GuardianRepository(
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var registrations: List<ListenerRegistration> = emptyList()
     private var liveRole: String? = null
+    private var liveOwnerUid: String? = null
     private var commandHandler: ((RemoteCommand) -> Unit)? = null
     private val handledCommandIds = mutableSetOf<String>()
 
@@ -70,6 +124,43 @@ class GuardianRepository(
     /** Child's standing-consent toggles as last published in device_status. */
     private val _remoteToggles = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     val remoteToggles: StateFlow<Map<String, Boolean>> = _remoteToggles.asStateFlow()
+
+    /** Child link state (connected / waiting / revoked by parent). */
+    private val _pairingLink = MutableStateFlow(PairingLinkState())
+    val pairingLink: StateFlow<PairingLinkState> = _pairingLink.asStateFlow()
+
+    /**
+     * Parent-controlled child settings as last synced in
+     * safety_rules/remote_config (keys match the child toggle names plus
+     * backgroundConnection / filterVpnEnabled / locationSharing /
+     * locationHistory). Empty until a config doc exists, so previous
+     * defaults are preserved on upgrade.
+     */
+    private val _remoteConfig = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val remoteConfig: StateFlow<Map<String, Boolean>> = _remoteConfig.asStateFlow()
+
+    /** deviceId -> child setup checklist (parent Devices screen). */
+    private val _deviceChecklists =
+        MutableStateFlow<Map<String, DeviceChecklist>>(emptyMap())
+    val deviceChecklists: StateFlow<Map<String, DeviceChecklist>> =
+        _deviceChecklists.asStateFlow()
+
+    private val _disconnectCodeExpiry = MutableStateFlow(0L)
+    val disconnectCodeExpiry: StateFlow<Long> = _disconnectCodeExpiry.asStateFlow()
+
+    // ---- Parent Folder (file_transfers metadata listener) ----
+    private val _folderMedia = MutableStateFlow<List<FolderMediaItem>>(emptyList())
+    val folderMedia: StateFlow<List<FolderMediaItem>> = _folderMedia.asStateFlow()
+    private val _folderLoading = MutableStateFlow(false)
+    val folderLoading: StateFlow<Boolean> = _folderLoading.asStateFlow()
+    private val _folderError = MutableStateFlow<String?>(null)
+    val folderError: StateFlow<String?> = _folderError.asStateFlow()
+    private var folderRegistration: ListenerRegistration? = null
+
+    private var linkRegistration: ListenerRegistration? = null
+    /** deviceId -> child anonymous uid, learned from device_pairs. */
+    private val childUidByDeviceId = mutableMapOf<String, String>()
+    private val pairingManager = PairingManager()
 
     fun messages(conversationId: String): Flow<List<GuardianMessage>> =
         database.messageDao().observeConversation(conversationId)
@@ -131,8 +222,9 @@ class GuardianRepository(
         audioFile: File,
         durationSec: Int
     ): String {
-        val uploaded = firebase.uploadFile(
-            "voice/${System.currentTimeMillis()}-${audioFile.name}", audioFile, "audio/mp4"
+        val uploaded = uploadMediaFile(
+            "voice/${System.currentTimeMillis()}-${audioFile.name}", audioFile, "audio/mp4",
+            kind = "voice"
         )
         val url = uploaded.getOrNull()
             ?: return uploaded.exceptionOrNull()?.message ?: "Voice upload failed."
@@ -205,11 +297,86 @@ class GuardianRepository(
         }
     }
 
-    /** Loads a bitmap from a firestore:// reference or https:// URL. */
-    suspend fun loadMediaBitmap(reference: String): android.graphics.Bitmap? {
+    /**
+     * Uploads media for the parent Folder with kind/device metadata.
+     * The gateway retries the transfer once; a final failure is queued as
+     * a pending-sync event (visible, never silent) and returned so the
+     * caller can mark its command Failed with the error.
+     */
+    suspend fun uploadMediaFile(
+        path: String,
+        file: File,
+        mimeType: String,
+        kind: String,
+        commandRemoteId: String = ""
+    ): Result<String> {
+        val deviceId = preferences.deviceId.first() ?: ""
+        val result = firebase.uploadFile(path, file, mimeType, kind, deviceId, commandRemoteId)
+        if (result.isFailure) {
+            queueSync(
+                "MEDIA_UPLOAD",
+                "$kind|$path|${file.absolutePath}|" +
+                    (result.exceptionOrNull()?.message ?: "upload failed")
+            )
+        }
+        return result
+    }
+
+    /** Bytes variant of [uploadMediaFile] (screenshots). */
+    suspend fun uploadMediaBytes(
+        path: String,
+        bytes: ByteArray,
+        mimeType: String,
+        kind: String,
+        commandRemoteId: String = ""
+    ): Result<String> {
+        val deviceId = preferences.deviceId.first() ?: ""
+        val result = firebase.uploadBytes(path, bytes, mimeType, kind, deviceId, commandRemoteId)
+        if (result.isFailure) {
+            queueSync(
+                "MEDIA_UPLOAD",
+                "$kind|$path||" + (result.exceptionOrNull()?.message ?: "upload failed")
+            )
+        }
+        return result
+    }
+
+    /** Deletes a Folder transfer (chunks + metadata) from Firestore. */
+    suspend fun deleteFolderMedia(reference: String): Result<Unit> =
+        firebase.deleteFileTransfer(reference)
+
+    /** Local status of a command by remote id (watchdogs / recovery). */
+    suspend fun commandStatus(remoteId: String): String? =
+        database.remoteCommandDao().findByRemoteId(remoteId)?.status
+
+    /**
+     * Loads a bitmap from a firestore:// reference or https:// URL.
+     * [maxDimension] > 0 downsamples during decode (Folder thumbnails).
+     */
+    suspend fun loadMediaBitmap(
+        reference: String,
+        maxDimension: Int = 0
+    ): android.graphics.Bitmap? {
         val bytes = resolveMediaBytes(reference).getOrNull() ?: return null
         return kotlinx.coroutines.withContext(Dispatchers.IO) {
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            if (maxDimension <= 0) {
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            } else {
+                val bounds = android.graphics.BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= maxDimension ||
+                    bounds.outHeight / (sample * 2) >= maxDimension
+                ) {
+                    sample *= 2
+                }
+                val options = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            }
         }
     }
 
@@ -297,10 +464,12 @@ class GuardianRepository(
             val fields = mutableMapOf<String, Any>(
                 "status" to status,
                 "resultUrl" to resultUrl,
+                // Same media reference under both names; readers accept either.
+                "resultRef" to resultUrl,
                 "resultText" to resultText,
                 "updatedAtMillis" to now
             )
-            firebase.currentUid()?.let { fields["ownerUid"] = it }
+            firebase.currentOwnerUid()?.let { fields["ownerUid"] = it }
             var attempt = firebase.updateDocument("remote_commands", remoteId, fields)
             if (attempt.isFailure) {
                 // One retry (transient network), then queue + keep local state.
@@ -340,6 +509,13 @@ class GuardianRepository(
      * value is kept either way (offline-first).
      */
     suspend fun upsertRule(rule: SafetyRule) {
+        // Parent-only config: a child device applies remote_config, it
+        // never writes it (Firestore rules enforce this too).
+        if (rule.ruleKey == REMOTE_CONFIG_KEY &&
+            preferences.appMode.first() == "CHILD"
+        ) {
+            return
+        }
         database.safetyRuleDao().upsert(rule)
         val pushed = firebase.pushDocument(
             "safety_rules",
@@ -351,7 +527,7 @@ class GuardianRepository(
                 "enabled" to rule.enabled,
                 "value" to rule.value,
                 "updatedAtMillis" to System.currentTimeMillis(),
-                "ownerUid" to (firebase.currentUid() ?: "")
+                "ownerUid" to (firebase.currentOwnerUid() ?: "")
             )
         )
         if (pushed.isFailure) {
@@ -382,29 +558,572 @@ class GuardianRepository(
     }
 
 
+    // ---- v1.4.0 pairing (parent code -> child email+code -> auto-link) ----
+    //
+    // Why pairing never worked before: the parent app invented a random
+    // deviceId locally and the child app invented a different one; the
+    // "code" was never written to Firestore or checked against anything,
+    // so the two phones never agreed on a device identity, and every
+    // attempt added another "Connected" device row. Now the child's
+    // stable deviceId is the single identity (device_pairs doc id =
+    // deviceId, device_status doc id = deviceId), and the code is a real
+    // Firestore document both sides validate.
+
+    /** This phone's stable device id: generated once, persisted, reused. */
+    suspend fun ensureStableDeviceId(): String {
+        val existing = preferences.deviceId.first()
+        if (!existing.isNullOrBlank()) {
+            // Re-mirror for gateway instances created outside DI.
+            preferences.setDeviceId(existing)
+            return existing
+        }
+        val created = newDeviceId()
+        preferences.setDeviceId(created)
+        return created
+    }
+
+    /**
+     * Parent side: generate a pairing code and publish
+     * pairing_codes/{code}. Returns the code to show (with the parent
+     * email) or a failure with a user-facing reason.
+     */
+    suspend fun createPairingCode(parentEmail: String): Result<PairingManager.PairingCode> {
+        if (!firebase.isConfigured) {
+            return Result.failure(IllegalStateException(
+                "Firebase is not configured in this build, so pairing codes cannot be shared between phones."))
+        }
+        val ownerUid = firebase.currentUid()
+            ?: return Result.failure(IllegalStateException(
+                "Sign in with your parent account first, then generate a pairing code."))
+        val email = pairingManager.normalizeEmail(parentEmail)
+        if (email.isBlank()) {
+            return Result.failure(IllegalStateException(
+                "No parent email on this account. Sign in again, then generate a code."))
+        }
+        repeat(5) {
+            val code = pairingManager.generate()
+            val existing = firebase.getDocument("pairing_codes", code.code).getOrNull()
+            val clash = existing != null &&
+                (existing["ownerUid"] as? String) != ownerUid &&
+                ((existing["expiresAtMillis"] as? Number)?.toLong() ?: 0L) >
+                    System.currentTimeMillis() &&
+                existing["used"] != true
+            if (!clash) {
+                val pushed = firebase.pushDocument(
+                    "pairing_codes", code.code,
+                    mapOf(
+                        "code" to code.code,
+                        "ownerUid" to ownerUid,
+                        "parentEmail" to email,
+                        "createdAtMillis" to code.createdAtMillis,
+                        "expiresAtMillis" to code.expiresAtMillis,
+                        "used" to false
+                    )
+                )
+                if (pushed.isSuccess) return Result.success(code)
+                return Result.failure(IllegalStateException(
+                    "Could not publish the pairing code: " +
+                        (pushed.exceptionOrNull()?.message ?: "unknown error") +
+                        ". Check the connection and that the latest Firestore rules are published."))
+            }
+        }
+        return Result.failure(IllegalStateException("Could not find a free pairing code. Try again."))
+    }
+
+    /**
+     * Child side: parent email + code ONLY (no parent password). Signs in
+     * anonymously, validates pairing_codes/{code}, then writes
+     * pairing_requests/{childUid}. The parent app auto-approves; this
+     * device becomes Connected when device_links/{childUid} appears
+     * (see [startChildLinkListener]). Returns a waiting message.
+     */
+    suspend fun requestPairing(
+        parentEmail: String,
+        enteredCode: String,
+        deviceName: String,
+        model: String
+    ): Result<String> {
+        if (!firebase.isConfigured) {
+            return Result.failure(IllegalStateException(
+                "Firebase is not configured in this build, so this phone cannot connect to a parent phone."))
+        }
+        val code = pairingManager.normalize(enteredCode)
+        if (!pairingManager.isWellFormed(code)) {
+            return Result.failure(IllegalStateException(
+                "Enter the 6-digit code shown on your parent's phone."))
+        }
+        val email = pairingManager.normalizeEmail(parentEmail)
+        if (!email.contains("@")) {
+            return Result.failure(IllegalStateException("Enter your parent's email address."))
+        }
+        val anon = firebase.signInAnonymously()
+        val childUid = anon.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalStateException(
+                "Could not start a secure child session: " +
+                    (anon.exceptionOrNull()?.message ?: "unknown error") +
+                    ". Anonymous sign-in must be enabled in the Firebase console."))
+        val deviceId = ensureStableDeviceId()
+        val docResult = firebase.getDocument("pairing_codes", code)
+        if (docResult.isFailure) {
+            return Result.failure(IllegalStateException(
+                "Could not check that code: " +
+                    (docResult.exceptionOrNull()?.message ?: "unknown error") +
+                    ". Check the connection and that the latest Firestore rules are published."))
+        }
+        val doc = docResult.getOrNull()
+            ?: return Result.failure(IllegalStateException(
+                "That code was not found. Ask your parent to generate a new code."))
+        val problem = pairingManager.validateRemoteCode(
+            enteredEmail = email,
+            docParentEmail = doc["parentEmail"] as? String,
+            expiresAtMillis = (doc["expiresAtMillis"] as? Number)?.toLong() ?: 0L,
+            used = doc["used"] == true,
+            usedByDeviceId = doc["usedByDeviceId"] as? String,
+            thisDeviceId = deviceId
+        )
+        if (problem != null) return Result.failure(IllegalStateException(problem))
+        val ownerUid = doc["ownerUid"] as? String
+        if (ownerUid.isNullOrBlank()) {
+            return Result.failure(IllegalStateException(
+                "That code is incomplete. Ask your parent to generate a new code."))
+        }
+        preferences.setPendingParentEmail(email)
+        val pushed = firebase.pushDocument(
+            "pairing_requests", childUid,
+            mapOf(
+                "childUid" to childUid,
+                "ownerUid" to ownerUid,
+                "parentEmail" to email,
+                "code" to code,
+                "deviceId" to deviceId,
+                "deviceName" to deviceName.ifBlank { model.ifBlank { "Child device" } },
+                "model" to model,
+                "status" to "pending",
+                "createdAtMillis" to System.currentTimeMillis()
+            )
+        )
+        if (pushed.isFailure) {
+            return Result.failure(IllegalStateException(
+                "Could not send the pairing request: " +
+                    (pushed.exceptionOrNull()?.message ?: "unknown error")))
+        }
+        _pairingLink.value = PairingLinkState(waiting = true, parentEmail = email, deviceId = deviceId)
+        startChildLinkListener()
+        return Result.success(
+            "Request sent to $email. Keep Guardian open on both phones — " +
+                "this phone connects automatically when the parent app sees it.")
+    }
+
+    /**
+     * Child side: watch device_links/{ownUid}. Active link = Connected
+     * (store the parent identity so every later write carries
+     * ownerUid = parent uid); active=false = parent revoked this device.
+     */
+    fun startChildLinkListener() {
+        if (!firebase.isConfigured) return
+        val childUid = firebase.currentUid() ?: return
+        linkRegistration?.remove()
+        linkRegistration = firebase.listenDocument("device_links", childUid) { data ->
+            syncScope.launch {
+                if (data == null) return@launch
+                val active = data["active"] as? Boolean ?: false
+                val ownerUid = data["ownerUid"] as? String ?: ""
+                val parentEmail = data["parentEmail"] as? String ?: ""
+                val deviceId = (data["deviceId"] as? String)?.takeIf { it.isNotBlank() }
+                    ?: ensureStableDeviceId()
+                if (active && ownerUid.isNotBlank()) {
+                    val wasConnected = _pairingLink.value.connected &&
+                        _pairingLink.value.ownerUid == ownerUid
+                    preferences.setDeviceId(deviceId)
+                    preferences.setPairedOwner(ownerUid, parentEmail)
+                    preferences.setPairedParentName(parentEmail.ifBlank { "Parent" })
+                    preferences.setSession(parentEmail.ifBlank { null }, "Parent")
+                    _pairingLink.value = PairingLinkState(
+                        connected = true, parentEmail = parentEmail,
+                        ownerUid = ownerUid, deviceId = deviceId
+                    )
+                    if (!wasConnected && liveRole == "CHILD") {
+                        // Owner uid just changed (anonymous -> parent):
+                        // rebuild listeners against the parent account.
+                        val handler = commandHandler
+                        startLiveSync("CHILD", handler)
+                    }
+                    if (!wasConnected) {
+                        // Alert once per connection, not on every snapshot —
+                        // repeated "Connected" entries came from re-alerting
+                        // and re-creating device rows on each pairing pass.
+                        database.alertDao().insert(
+                            SafetyAlert(
+                                type = "SYNC", title = "Connected to parent",
+                                body = "This device is now connected to " +
+                                    parentEmail.ifBlank { "your parent" } + ".",
+                                createdAtMillis = System.currentTimeMillis(), read = false
+                            )
+                        )
+                    }
+                } else if (!active) {
+                    val wasPaired = !preferences.pairedOwnerUid.first().isNullOrBlank() ||
+                        _pairingLink.value.connected || _pairingLink.value.waiting
+                    if (wasPaired) {
+                        preferences.setPairedOwner(null, null)
+                        preferences.setPairedParentName(null)
+                        preferences.setSession(null, null)
+                        _pairingLink.value = PairingLinkState(
+                            revoked = true, parentEmail = parentEmail, deviceId = deviceId
+                        )
+                        stopLiveSync()
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopChildLinkListener() {
+        linkRegistration?.remove()
+        linkRegistration = null
+    }
+
+    /**
+     * Parent side: auto-approve a pairing request whose code is still
+     * valid. Idempotent — re-delivered snapshots rewrite the same
+     * device_links/{childUid} and device_pairs/{deviceId} documents, so
+     * no duplicate devices can appear.
+     */
+    private suspend fun approvePairingRequest(childUid: String, data: Map<String, Any?>) {
+        val ownerUid = firebase.currentUid() ?: return
+        if (data.str("ownerUid", "") != ownerUid) return
+        if (data.str("status", "") == "approved") return
+        val code = data.str("code", "")
+        val deviceId = data.str("deviceId", "")
+        if (code.isBlank() || deviceId.isBlank() || childUid.isBlank()) return
+        val codeDoc = firebase.getDocument("pairing_codes", code).getOrNull() ?: return
+        val problem = pairingManager.validateRemoteCode(
+            enteredEmail = data.str("parentEmail", ""),
+            docParentEmail = codeDoc["parentEmail"] as? String,
+            expiresAtMillis = (codeDoc["expiresAtMillis"] as? Number)?.toLong() ?: 0L,
+            used = codeDoc["used"] == true,
+            usedByDeviceId = codeDoc["usedByDeviceId"] as? String,
+            thisDeviceId = deviceId
+        )
+        if (problem != null || (codeDoc["ownerUid"] as? String) != ownerUid) return
+        val parentEmail = data.str("parentEmail", firebase.currentEmail() ?: "")
+        val now = System.currentTimeMillis()
+        val existing = database.pairedDeviceDao().find(deviceId)
+        firebase.pushDocument(
+            "device_links", childUid,
+            mapOf(
+                "ownerUid" to ownerUid,
+                "childUid" to childUid,
+                "deviceId" to deviceId,
+                "parentEmail" to parentEmail,
+                "active" to true,
+                "updatedAtMillis" to now
+            )
+        )
+        firebase.pushDocument(
+            "device_pairs", deviceId,
+            mapOf(
+                "ownerUid" to ownerUid,
+                "deviceId" to deviceId,
+                "childUid" to childUid,
+                "name" to data.str("deviceName", "Child device"),
+                "deviceName" to data.str("deviceName", "Child device"),
+                "model" to data.str("model", ""),
+                "paired" to true,
+                "revoked" to false,
+                "pairedAt" to (existing?.pairedAtMillis ?: now),
+                "pairedAtMillis" to (existing?.pairedAtMillis ?: now)
+            )
+        )
+        firebase.updateDocument(
+            "pairing_codes", code,
+            mapOf(
+                "used" to true,
+                "usedByDeviceId" to deviceId,
+                "usedByChildUid" to childUid,
+                "usedAtMillis" to now
+            )
+        )
+        firebase.updateDocument(
+            "pairing_requests", childUid,
+            mapOf("status" to "approved", "approvedAtMillis" to now)
+        )
+        childUidByDeviceId[deviceId] = childUid
+        database.pairedDeviceDao().upsert(
+            PairedDevice(
+                deviceId = deviceId,
+                deviceName = data.str("deviceName", existing?.deviceName ?: "Child device"),
+                model = data.str("model", existing?.model ?: ""),
+                androidVersion = existing?.androidVersion ?: "",
+                ownerParentId = parentEmail,
+                paired = true,
+                revoked = false,
+                batteryPercent = existing?.batteryPercent ?: 0,
+                networkType = existing?.networkType ?: "",
+                lastSyncMillis = existing?.lastSyncMillis ?: now,
+                pairedAtMillis = existing?.pairedAtMillis ?: now
+            )
+        )
+        if (existing == null) {
+            addAlert(
+                "SYNC", "Device connected",
+                data.str("deviceName", "Child device") + " is now connected to Guardian Parent."
+            )
+        }
+    }
+
+    /**
+     * Parent side: revoke/unlink a device everywhere — local row,
+     * device_pairs (revoked) and device_links (active=false, which the
+     * child sees as disconnected). Legacy devices without a known child
+     * uid are looked up in device_pairs first.
+     */
+    suspend fun revokeDeviceAndLink(deviceId: String) {
+        database.pairedDeviceDao().revoke(deviceId)
+        if (!firebase.isConfigured || firebase.currentUid() == null) return
+        var childUid = childUidByDeviceId[deviceId]
+        if (childUid.isNullOrBlank()) {
+            val pair = firebase.getDocument("device_pairs", deviceId).getOrNull()
+            childUid = pair?.get("childUid") as? String
+        }
+        val now = System.currentTimeMillis()
+        if (!childUid.isNullOrBlank()) {
+            firebase.updateDocument(
+                "device_links", childUid,
+                mapOf("active" to false, "updatedAtMillis" to now)
+            )
+        }
+        firebase.updateDocument(
+            "device_pairs", deviceId,
+            mapOf("revoked" to true, "paired" to false, "revokedAtMillis" to now)
+        )
+    }
+
+    // ---- Parent-only child settings + disconnect code ----
+    // One synced doc: safety_rules/remote_config (type=remote_config).
+    // Parent writes it; the child applies it to preferences and can only
+    // change those settings locally by entering the parent PIN, which is
+    // the disconnect code (stored here only as PBKDF2 hash + salt).
+
+    /** Parent side: merge [values] into the synced remote_config doc. */
+    suspend fun saveRemoteConfig(values: Map<String, Boolean>): Result<Unit> {
+        if (preferences.appMode.first() == "CHILD") {
+            return Result.failure(IllegalStateException(
+                "Child settings are controlled from the parent phone."))
+        }
+        val merged = _remoteConfig.value + values.filterKeys { it in REMOTE_CONFIG_KEYS }
+        _remoteConfig.value = merged
+        return pushRemoteConfigDoc(merged)
+    }
+
+    /**
+     * Parent side: generate the 6-digit disconnect / settings PIN code.
+     * Only its hash is synced to the child; the plain code is returned
+     * once for the parent to note/share in person.
+     */
+    suspend fun generateDisconnectCode(): Result<PairingManager.PairingCode> {
+        if (preferences.appMode.first() == "CHILD") {
+            return Result.failure(IllegalStateException(
+                "The disconnect code is generated on the parent phone."))
+        }
+        val code = pairingManager.generateDisconnectCode()
+        val salt = PasswordHasher.generateSalt()
+        val hash = PasswordHasher.hash(code.code, salt)
+        preferences.setDisconnectCode(hash, salt, code.expiresAtMillis)
+        _disconnectCodeExpiry.value = code.expiresAtMillis
+        val pushed = pushRemoteConfigDoc(
+            _remoteConfig.value,
+            disconnectHash = hash, disconnectSalt = salt,
+            disconnectExpiry = code.expiresAtMillis
+        )
+        return if (pushed.isSuccess) {
+            Result.success(code)
+        } else {
+            Result.failure(IllegalStateException(
+                "Code created on this phone but could not sync to the child device: " +
+                    (pushed.exceptionOrNull()?.message ?: "unknown error") +
+                    ". It will work once sync succeeds; generate a new one if unsure."))
+        }
+    }
+
+    /**
+     * Parent side: auto-delete retention (7/30/90 days, -1 = never).
+     * Stored locally and synced in remote_config so the child phone
+     * cleans up the same data. Messages are never auto-deleted.
+     */
+    suspend fun saveRetentionDays(days: Int): Result<Unit> {
+        if (preferences.appMode.first() == "CHILD") {
+            return Result.failure(IllegalStateException(
+                "Retention is set from the parent phone."))
+        }
+        preferences.setDataRetentionDays(days)
+        return pushRemoteConfigDoc(_remoteConfig.value, retentionDays = days)
+    }
+
+    private suspend fun pushRemoteConfigDoc(
+        values: Map<String, Boolean>,
+        disconnectHash: String? = null,
+        disconnectSalt: String? = null,
+        disconnectExpiry: Long? = null,
+        retentionDays: Int? = null
+    ): Result<Unit> {
+        val hash = disconnectHash ?: preferences.disconnectCodeHash.first()
+        val salt = disconnectSalt ?: preferences.disconnectCodeSalt.first()
+        val expiry = disconnectExpiry ?: preferences.disconnectCodeExpiry.first()
+        val encoded = values.entries.sortedBy { it.key }
+            .joinToString("\n") { it.key + "=" + if (it.value) "1" else "0" }
+        val data = mutableMapOf<String, Any>(
+            "ruleKey" to REMOTE_CONFIG_KEY,
+            "type" to "remote_config",
+            "title" to "Parent-controlled child settings",
+            "description" to "Set by the parent; applied on the child device",
+            "enabled" to true,
+            "value" to encoded,
+            "toggles" to values,
+            "updatedAtMillis" to System.currentTimeMillis(),
+            "ownerUid" to (firebase.currentOwnerUid() ?: "")
+        )
+        if (!hash.isNullOrBlank()) data["disconnectCodeHash"] = hash
+        if (!salt.isNullOrBlank()) data["disconnectCodeSalt"] = salt
+        if (expiry > 0L) data["disconnectCodeExpiryMillis"] = expiry
+        // Always carry retention so saving toggles/a code never wipes it.
+        data["retentionDays"] =
+            (retentionDays ?: preferences.dataRetentionDays.first()).toLong()
+        val pushed = firebase.pushDocument("safety_rules", REMOTE_CONFIG_KEY, data)
+        if (pushed.isFailure) queueSync("SAFETY_RULE", REMOTE_CONFIG_KEY)
+        return pushed.map { }
+    }
+
+    /**
+     * Child side check for disconnect / switch-mode / locked settings.
+     * No synced code (or an expired one) means no disconnect — the parent
+     * generates a code on the parent phone first.
+     */
+    suspend fun validateDisconnectCode(input: String): Boolean {
+        val hash = preferences.disconnectCodeHash.first() ?: return false
+        val salt = preferences.disconnectCodeSalt.first() ?: return false
+        val expiry = preferences.disconnectCodeExpiry.first()
+        if (expiry > 0L && expiry <= System.currentTimeMillis()) return false
+        val normalized = pairingManager.normalize(input)
+        if (normalized.length != 6) return false
+        return PasswordHasher.verify(normalized, salt, hash)
+    }
+
+    suspend fun hasDisconnectCode(): Boolean =
+        !preferences.disconnectCodeHash.first().isNullOrBlank()
+
+    /** Applies a received remote_config doc (child) / records it (parent). */
+    private suspend fun applyRemoteConfig(data: Map<String, Any?>) {
+        val toggles = (data["toggles"] as? Map<*, *>)?.entries?.associate {
+            it.key.toString() to (it.value as? Boolean ?: false)
+        }?.filterKeys { it in REMOTE_CONFIG_KEYS } ?: emptyMap()
+        if (toggles.isNotEmpty()) _remoteConfig.value = toggles
+        val hash = data["disconnectCodeHash"] as? String
+        val salt = data["disconnectCodeSalt"] as? String
+        val expiry = (data["disconnectCodeExpiryMillis"] as? Number)?.toLong() ?: 0L
+        if (!hash.isNullOrBlank() && !salt.isNullOrBlank()) {
+            preferences.setDisconnectCode(hash, salt, expiry)
+            _disconnectCodeExpiry.value = expiry
+        }
+        (data["retentionDays"] as? Number)?.toInt()?.let { days ->
+            if (days == -1 || days in 1..365) {
+                preferences.setDataRetentionDays(days)
+            }
+        }
+        if (preferences.appMode.first() != "CHILD") return
+        // Child: parent values win. Only keys present in the doc are
+        // applied, so upgrades keep previous defaults until the parent
+        // first saves a config.
+        toggles["remotePaused"]?.let { preferences.setRemotePaused(it) }
+        toggles["autoScreenshot"]?.let { preferences.setAutoScreenshot(it) }
+        toggles["autoPhotoVideo"]?.let { preferences.setAutoPhotoVideo(it) }
+        toggles["gallerySharing"]?.let { preferences.setGallerySharing(it) }
+        toggles["flashlightControl"]?.let { preferences.setFlashlightControl(it) }
+        toggles["openAppControl"]?.let { preferences.setOpenAppControl(it) }
+        toggles["screenShareAuto"]?.let { preferences.setScreenShareAuto(it) }
+        toggles["callAutoAnswer"]?.let { preferences.setCallAutoAnswer(it) }
+        toggles["backgroundConnection"]?.let { preferences.setBackgroundConnection(it) }
+        toggles["filterVpnEnabled"]?.let { preferences.setFilterVpnEnabled(it) }
+        toggles["locationSharing"]?.let { preferences.setLocationSharingEnabled(it) }
+        toggles["locationHistory"]?.let { preferences.setLocationHistoryEnabled(it) }
+    }
+
+
     // ---- Live receive (Firestore snapshot listeners -> Room) ----
 
     /**
      * Starts live listeners for messages, commands, alerts, locations,
      * device status, gallery index, synced apps, screen-share frames,
-     * call signals and safety rules/config. Both apps use the SAME parent Firebase account, so
-     * ownerUid matches. [onRemoteCommand] fires on the CHILD for each new
-     * Pending command (once per process); execution/consent is the child
-     * app's job. Safe to call repeatedly; no-op when signed out.
+     * call signals and safety rules/config. Documents belong to the
+     * parent account (ownerUid); a paired child device is signed in
+     * anonymously and linked to that account, so its listeners query the
+     * parent uid (see FirebaseGateway.currentOwnerUid). [onRemoteCommand]
+     * fires on the CHILD for each new Pending command addressed to this
+     * device (once per process); execution/consent is the child app's
+     * job. Safe to call repeatedly; no-op when signed out.
      */
     fun startLiveSync(role: String, onRemoteCommand: ((RemoteCommand) -> Unit)? = null) {
         if (!firebase.isConfigured || firebase.currentUid() == null) return
-        // Already listening for this role (e.g. foreground service + UI):
-        // just swap the command handler, keep the single listener set so
-        // commands are never executed twice.
-        if (_liveSyncActive.value && liveRole == role) {
+        val ownerUid = firebase.currentOwnerUid()
+        // Already listening for this role+owner (e.g. foreground service
+        // + UI): just swap the command handler, keep the single listener
+        // set so commands are never executed twice. If the owner changed
+        // (child just linked to a parent), listeners must be rebuilt —
+        // the old ones query the child's anonymous uid and see nothing.
+        if (_liveSyncActive.value && liveRole == role && liveOwnerUid == ownerUid) {
             commandHandler = onRemoteCommand
+            if (role == "CHILD") startChildLinkListener()
             return
         }
         stopLiveSync()
         liveRole = role
+        liveOwnerUid = ownerUid
+        if (role == "CHILD") startChildLinkListener()
         commandHandler = onRemoteCommand
         val regs = mutableListOf<ListenerRegistration>()
+
+        if (role == "PARENT") {
+            // Auto-approve pairing requests addressed to this parent.
+            firebase.listenWhere("pairing_requests", "ownerUid", ownerUid ?: "") { docs ->
+                syncScope.launch {
+                    docs.forEach { (childUid, data) -> approvePairingRequest(childUid, data) }
+                }
+            }?.let { regs += it }
+            // Restore/refresh the device list from device_pairs (doc id =
+            // stable deviceId, so this can never create duplicates).
+            firebase.listenOwned("device_pairs") { docs ->
+                syncScope.launch {
+                    docs.forEach { (deviceId, data) ->
+                        val childUid = data.str("childUid", "")
+                        if (childUid.isNotBlank()) childUidByDeviceId[deviceId] = childUid
+                        val existing = database.pairedDeviceDao().find(deviceId)
+                        val revoked = data["revoked"] as? Boolean ?: (existing?.revoked ?: false)
+                        database.pairedDeviceDao().upsert(
+                            PairedDevice(
+                                deviceId = deviceId,
+                                deviceName = data.str(
+                                    "deviceName",
+                                    data.str("name", existing?.deviceName ?: "Child device")
+                                ),
+                                model = data.str("model", existing?.model ?: ""),
+                                androidVersion = existing?.androidVersion ?: "",
+                                ownerParentId = existing?.ownerParentId ?: "",
+                                paired = !revoked,
+                                revoked = revoked,
+                                batteryPercent = existing?.batteryPercent ?: 0,
+                                networkType = existing?.networkType ?: "",
+                                lastSyncMillis = existing?.lastSyncMillis ?: 0L,
+                                pairedAtMillis = data.long("pairedAtMillis")
+                                    .takeIf { it > 0L }
+                                    ?: data.long("pairedAt").takeIf { it > 0L }
+                                    ?: existing?.pairedAtMillis
+                                    ?: System.currentTimeMillis()
+                            )
+                        )
+                    }
+                }
+            }?.let { regs += it }
+        }
 
         firebase.listenOwned("guardian_messages") { docs ->
             syncScope.launch {
@@ -433,7 +1152,16 @@ class GuardianRepository(
 
         firebase.listenOwned("remote_commands") { docs ->
             syncScope.launch {
+                val ownDeviceId = if (role == "CHILD") ensureStableDeviceId() else ""
                 docs.forEach { (remoteId, data) ->
+                    // A child only ever sees/executes commands addressed
+                    // to its own stable deviceId (siblings share ownerUid).
+                    if (role == "CHILD") {
+                        val target = data.str("deviceId", "")
+                        if (target.isNotBlank() && target != ownDeviceId) {
+                            return@forEach
+                        }
+                    }
                     val incoming = RemoteCommand(
                         deviceId = data.str("deviceId", ""),
                         type = data.str("type", ""),
@@ -442,7 +1170,8 @@ class GuardianRepository(
                         createdAtMillis = data.long("createdAtMillis"),
                         updatedAtMillis = data.long("updatedAtMillis"),
                         remoteId = remoteId,
-                        resultUrl = data.str("resultUrl", ""),
+                        resultUrl = data.str("resultUrl", "")
+                            .ifBlank { data.str("resultRef", "") },
                         resultText = data.str("resultText", "")
                     )
                     val local = database.remoteCommandDao().findByRemoteId(remoteId)
@@ -461,10 +1190,42 @@ class GuardianRepository(
                             )
                         )
                     }
-                    if (role == "CHILD" && incoming.status == "Pending" &&
-                        incoming.type.isNotBlank() && handledCommandIds.add(remoteId)
-                    ) {
-                        commandHandler?.invoke(incoming)
+                    if (role == "CHILD" && incoming.type.isNotBlank()) {
+                        // UI/consent commands (camera, screenshot, share,
+                        // call) must not fire long after they were sent:
+                        // a stale request is failed visibly instead of
+                        // opening the camera hours later.
+                        val needsUi = incoming.type in setOf(
+                            "SCREENSHOT_REQUEST", "PHOTO_REQUEST", "VIDEO_REQUEST",
+                            "SCREEN_SHARE_REQUEST", "SCREEN_SHARE",
+                            "CALL_REQUEST", "CALL", "DIAL_REQUEST"
+                        )
+                        val ageMillis = System.currentTimeMillis() - incoming.createdAtMillis
+                        val stale = needsUi && incoming.createdAtMillis > 0 &&
+                            ageMillis > MEDIA_COMMAND_MAX_AGE_MILLIS
+                        when {
+                            stale && (incoming.status == "Pending" ||
+                                incoming.status == "Processing") &&
+                                handledCommandIds.add(remoteId) -> {
+                                reportCommandResult(
+                                    remoteId, "Failed",
+                                    resultText = "Request expired on the child device " +
+                                        "(not completed within 30 minutes). " +
+                                        "Please send it again."
+                                )
+                            }
+                            // Pending: normal dispatch. Processing that this
+                            // process has not handled: the previous process
+                            // died mid-capture, so recover it once instead
+                            // of leaving the parent on Processing forever.
+                            // (Our own Processing echoes are already in
+                            // handledCommandIds, so they never re-fire.)
+                            (incoming.status == "Pending" ||
+                                (incoming.status == "Processing" && needsUi)) &&
+                                handledCommandIds.add(remoteId) -> {
+                                commandHandler?.invoke(incoming)
+                            }
+                        }
                     }
                 }
             }
@@ -516,6 +1277,21 @@ class GuardianRepository(
                             it.key.toString() to (it.value as? Boolean ?: false)
                         }
                     }
+                    (data["checklist"] as? Map<*, *>)?.let { raw ->
+                        val checklistDeviceId = data.str("deviceId", remoteId)
+                        if (checklistDeviceId.isNotBlank()) {
+                            _deviceChecklists.value = _deviceChecklists.value +
+                                (checklistDeviceId to DeviceChecklist(
+                                    deviceId = checklistDeviceId,
+                                    items = raw.entries.associate {
+                                        it.key.toString() to
+                                            (it.value as? Boolean ?: false)
+                                    },
+                                    updatedAtMillis =
+                                        data.long("checklistUpdatedAtMillis")
+                                ))
+                        }
+                    }
                     val deviceId = data.str("deviceId", remoteId)
                     if (deviceId.isNotBlank()) {
                         val existing = database.pairedDeviceDao().find(deviceId)
@@ -526,7 +1302,7 @@ class GuardianRepository(
                                 model = data.str("model", existing?.model ?: ""),
                                 androidVersion = data.str("androidVersion", existing?.androidVersion ?: ""),
                                 ownerParentId = existing?.ownerParentId ?: "",
-                                paired = true,
+                                paired = !(existing?.revoked ?: false),
                                 revoked = existing?.revoked ?: false,
                                 batteryPercent = data.long("batteryPercent").toInt(),
                                 networkType = data.str("networkType", existing?.networkType ?: ""),
@@ -612,6 +1388,9 @@ class GuardianRepository(
             syncScope.launch {
                 docs.forEach { (remoteId, data) ->
                     val ruleKey = data.str("ruleKey", remoteId)
+                    if (ruleKey == REMOTE_CONFIG_KEY) {
+                        applyRemoteConfig(data)
+                    }
                     if (ruleKey.isNotBlank()) {
                         database.safetyRuleDao().upsert(
                             SafetyRule(
@@ -632,12 +1411,89 @@ class GuardianRepository(
 
         registrations = regs
         _liveSyncActive.value = regs.isNotEmpty()
+        if (role == "PARENT") startFolderListener()
+    }
+
+    /**
+     * Parent Folder listener: all completed file_transfers owned by the
+     * signed-in parent (screenshots/photos/videos/voice/gallery arrive
+     * here automatically, whoever uploaded them). Incomplete transfers
+     * (complete != true, e.g. a failed attempt before retry) are hidden.
+     */
+    private fun startFolderListener() {
+        folderRegistration?.let { try { it.remove() } catch (e: Exception) { } }
+        folderRegistration = null
+        _folderLoading.value = true
+        _folderError.value = null
+        folderRegistration = firebase.listenFileTransfers(
+            onDocs = { docs ->
+                _folderLoading.value = false
+                _folderError.value = null
+                _folderMedia.value = docs.mapNotNull { (fileId, data) ->
+                    if (data["complete"] as? Boolean != true) return@mapNotNull null
+                    val path = data.str("path", "")
+                    val mime = data.str("mime", "application/octet-stream")
+                    FolderMediaItem(
+                        fileId = fileId,
+                        reference = "firestore://file_transfers/$fileId",
+                        name = data.str("name", path.substringAfterLast('/'))
+                            .ifBlank { "file-$fileId" },
+                        kind = data.str("kind", "").ifBlank {
+                            inferFolderKind(path, mime)
+                        },
+                        mimeType = mime,
+                        sizeBytes = data.long("size"),
+                        createdAtMillis = data.long("createdAtMillis")
+                            .takeIf { it > 0 } ?: data.long("createdAt"),
+                        deviceId = data.str("deviceId", ""),
+                        commandRemoteId = data.str("commandId", "")
+                    )
+                }.sortedByDescending { it.createdAtMillis }
+            },
+            onError = { message ->
+                _folderLoading.value = false
+                _folderError.value = message
+            }
+        )
+        if (folderRegistration == null && _folderError.value == null) {
+            _folderLoading.value = false
+            _folderError.value =
+                "Folder could not start. Sign in with the parent account and retry."
+        }
+    }
+
+    /** Re-subscribes the Folder listener (Folder error/empty retry). */
+    fun refreshFolderMedia() {
+        if (!firebase.isConfigured) {
+            _folderLoading.value = false
+            _folderError.value = "Firebase is not configured on this build."
+            return
+        }
+        if (firebase.currentUid() == null) {
+            _folderLoading.value = false
+            _folderError.value =
+                "Not signed in. Sign in with the parent account to see the Folder."
+            return
+        }
+        startFolderListener()
+    }
+
+    private fun inferFolderKind(path: String, mimeType: String): String = when {
+        path.startsWith("screenshots/") -> "screenshot"
+        path.startsWith("voice/") || mimeType.startsWith("audio/") -> "voice"
+        path.startsWith("gallery/") -> "gallery"
+        mimeType.startsWith("video/") -> "video"
+        mimeType.startsWith("image/") -> "photo"
+        else -> "file"
     }
 
     fun stopLiveSync() {
         registrations.forEach { try { it.remove() } catch (e: Exception) { } }
         registrations = emptyList()
+        folderRegistration?.let { try { it.remove() } catch (e: Exception) { } }
+        folderRegistration = null
         liveRole = null
+        liveOwnerUid = null
         commandHandler = null
         _liveSyncActive.value = false
     }
@@ -672,13 +1528,14 @@ class GuardianRepository(
         val now = System.currentTimeMillis()
         apps.take(200).forEach { (packageName, label) ->
             firebase.pushDocument(
-                "synced_apps", packageName.replace('.', '_'),
+                "synced_apps", (deviceId + "_" + packageName).replace('.', '_')
+                    .replace('/', '_'),
                 mapOf(
                     "packageName" to packageName,
                     "label" to label,
                     "deviceId" to deviceId,
                     "updatedAtMillis" to now,
-                    "ownerUid" to (firebase.currentUid() ?: "")
+                    "ownerUid" to (firebase.currentOwnerUid() ?: "")
                 )
             )
         }
@@ -704,7 +1561,7 @@ class GuardianRepository(
                     "isVideo" to item.isVideo,
                     "thumbnailBase64" to item.thumbnailBase64,
                     "updatedAtMillis" to item.updatedAtMillis,
-                    "ownerUid" to (firebase.currentUid() ?: "")
+                    "ownerUid" to (firebase.currentOwnerUid() ?: "")
                 )
             )
             if (result.isSuccess) published++
@@ -713,9 +1570,143 @@ class GuardianRepository(
         return published
     }
 
+    /**
+     * Child publishes its setup-checklist ticks into its own
+     * device_status doc (merge write, so status/FCM fields survive).
+     * Best-effort: before pairing there is nowhere to publish yet.
+     */
+    suspend fun publishChecklist(deviceId: String, items: Map<String, Boolean>) {
+        if (deviceId.isBlank() || !firebase.isConfigured) return
+        if (firebase.currentUid() == null) return
+        // Never create device_status under the child's anonymous uid:
+        // rules forbid changing ownerUid later, which would break all
+        // future status publishes once pairing links the parent.
+        if (firebase.currentOwnerUid().isNullOrBlank() ||
+            firebase.pairedOwnerUid() == null &&
+            firebase.currentEmail() == null
+        ) return
+        firebase.updateDocument(
+            "device_status", deviceId,
+            mapOf(
+                "deviceId" to deviceId,
+                "checklist" to items,
+                "checklistUpdatedAtMillis" to System.currentTimeMillis(),
+                "ownerUid" to (firebase.currentOwnerUid() ?: "")
+            )
+        )
+    }
+
+    // ---- Auto-delete old data (retention) ----
+    private val cleanupRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Deletes data older than the retention setting (default 30 days;
+     * -1 = never): location history (local + location_shares), Folder
+     * file_transfers + chunks, and alerts (local + notifications).
+     * Messages are NEVER deleted here (a voice message's audio file is
+     * a Folder transfer, so very old voice audio can expire while the
+     * message text stays — the settings UI says this plainly).
+     * Throttled to about once a day unless [force]; runs on both phones
+     * (parent and child respect the same synced retention). Returns a
+     * human-readable report, also stored in preferences + logcat.
+     */
+    suspend fun cleanupOldData(force: Boolean = false): String {
+        val retention = preferences.dataRetentionDays.first()
+        if (retention < 0) return "Auto-delete is off (retention: never)."
+        if (!cleanupRunning.compareAndSet(false, true)) {
+            return "Cleanup already running."
+        }
+        try {
+            val now = System.currentTimeMillis()
+            val last = preferences.lastCleanupMillis.first()
+            if (!force && last > 0L && now - last < CLEANUP_THROTTLE_MILLIS) {
+                return preferences.lastCleanupReport.first()
+                    ?: "Cleanup ran recently; skipped."
+            }
+            val cutoff = now - retention.toLong() * 24L * 60L * 60L * 1000L
+            var localLocations = 0
+            var localAlerts = 0
+            var cloudLocations = 0
+            var cloudAlerts = 0
+            var cloudFiles = 0
+            var failures = 0
+            try {
+                localLocations = database.locationDao().deleteOlderThan(cutoff)
+            } catch (e: Exception) { failures++ }
+            try {
+                localAlerts = database.alertDao().deleteOlderThan(cutoff)
+            } catch (e: Exception) { failures++ }
+            if (firebase.isConfigured && firebase.currentUid() != null) {
+                // Cloud location history.
+                firebase.listOwnedDocuments("location_shares")
+                    .onSuccess { docs ->
+                        docs.forEach { (id, data) ->
+                            val at = data.long("recordedAtMillis")
+                            if (at in 1 until cutoff) {
+                                if (firebase.deleteDocument("location_shares", id)
+                                        .isSuccess
+                                ) cloudLocations++ else failures++
+                            }
+                        }
+                    }
+                    .onFailure { failures++ }
+                // Cloud alerts/notifications.
+                firebase.listOwnedDocuments("notifications")
+                    .onSuccess { docs ->
+                        docs.forEach { (id, data) ->
+                            val at = data.long("createdAtMillis")
+                            if (at in 1 until cutoff) {
+                                if (firebase.deleteDocument("notifications", id)
+                                        .isSuccess
+                                ) cloudAlerts++ else failures++
+                            }
+                        }
+                    }
+                    .onFailure { failures++ }
+                // Folder transfers + their chunks.
+                firebase.listOwnedDocuments("file_transfers")
+                    .onSuccess { docs ->
+                        docs.forEach { (id, data) ->
+                            val at = data.long("createdAtMillis")
+                                .takeIf { it > 0L } ?: data.long("createdAt")
+                            if (at in 1 until cutoff) {
+                                if (firebase.deleteFileTransfer(id).isSuccess) {
+                                    cloudFiles++
+                                } else failures++
+                            }
+                        }
+                    }
+                    .onFailure { failures++ }
+            }
+            val report = "Auto-delete (older than $retention days): " +
+                "$localLocations local location(s), $cloudLocations cloud " +
+                "location(s), $cloudFiles Folder file(s), " +
+                "${localAlerts + cloudAlerts} alert(s) deleted" +
+                if (failures > 0) "; $failures item(s) could not be deleted " +
+                    "(will retry next cleanup)." else "."
+            preferences.setLastCleanup(now, report)
+            android.util.Log.i("GuardianCleanup", report)
+            return report
+        } finally {
+            cleanupRunning.set(false)
+        }
+    }
+
     companion object {
-        fun newDeviceId(): String = "device-" + UUID.randomUUID().toString().take(12)
+        /** Full UUID: truncated ids risked collisions between phones. */
+        fun newDeviceId(): String = "device-" + UUID.randomUUID().toString()
         const val DEFAULT_CONVERSATION = "family"
+        /** Camera/screenshot/share/call requests older than this expire. */
+        const val MEDIA_COMMAND_MAX_AGE_MILLIS = 30L * 60L * 1000L
+        const val REMOTE_CONFIG_KEY = "remote_config"
+        /** On-open cleanup runs at most this often (WorkManager: daily). */
+        const val CLEANUP_THROTTLE_MILLIS = 20L * 60L * 60L * 1000L
+        /** Child setting keys the parent controls via remote_config. */
+        val REMOTE_CONFIG_KEYS = listOf(
+            "remotePaused", "autoScreenshot", "autoPhotoVideo", "gallerySharing",
+            "flashlightControl", "openAppControl", "screenShareAuto", "callAutoAnswer",
+            "backgroundConnection", "filterVpnEnabled", "locationSharing", "locationHistory"
+        )
     }
 }
 

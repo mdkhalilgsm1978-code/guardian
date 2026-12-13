@@ -259,6 +259,12 @@ fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             if (statusMessage != null) {
                 SectionCard { Text(statusMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
+            PremiumButton(
+                text = "Open Folder — received screenshots, photos, videos & voice",
+                onClick = onOpenFolder,
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Filled.Folder
+            )
             SectionCard {
                 Text("Session status", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
@@ -562,7 +568,11 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-fun CommandsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
+fun CommandsScreen(
+    viewModel: ParentViewModel,
+    onBack: () -> Unit,
+    onOpenFolder: () -> Unit = {}
+) {
     val commands by viewModel.commands.collectAsStateWithLifecycle()
     val toggles by viewModel.remoteToggles.collectAsStateWithLifecycle()
     var messageText by remember { mutableStateOf("") }
@@ -852,7 +862,13 @@ private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewMode
             }
         }
         if (command.resultUrl.isNotBlank()) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Also saved in Folder (bottom bar).",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(8.dp))
             SecondaryButton(
                 text = if (looksLikeVideo) "Download video" else "Download",
                 onClick = {

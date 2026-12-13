@@ -1,5 +1,96 @@
 # Changelog
 
+## 1.4.0 — Fixes + Folder + pairing + essentials (versionCode 6)
+
+### Firebase console steps (required, do these once)
+1. **Authentication > Sign-in method > Anonymous: Enable.** Child phones
+   now sign in anonymously and link to the parent account — pairing
+   fails without this.
+2. **Firestore Database > Rules:** paste the updated
+   `backend/firebase/firestore.rules` and **Publish** (device_links,
+   pairing_codes/requests, remote_config, checklist in device_status,
+   file_transfers delete for auto-delete). Email/Password sign-in stays
+   enabled for the parent account.
+3. No Firebase Storage / Blaze needed (unchanged): files move as
+   Firestore chunks, 8 MB cap.
+
+### Fixes from the v1.3.0 device test
+- **Parent Folder**: every received screenshot/photo/video/voice/gallery
+  file lands in a Folder tab (grouped, preview, download, delete),
+  merged from `file_transfers` + command results, deduped by fileId.
+- **Camera/screenshot auto-approve fixed**: auto-approved photo/video
+  opens the visible in-app camera with countdown; stale requests expire
+  visibly instead of firing hours later; results upload and appear in
+  the Folder. Screenshot still needs Android's capture consent.
+- **Pairing rebuilt, one-way**: parent generates a 6-digit code; child
+  enters parent email + code (no parent password on the child phone,
+  no reverse code). Child auth is anonymous, linked via
+  `device_links/{childUid}`; stable deviceId, so the same phone never
+  shows as multiple Connected devices. Parent auto-approves valid
+  requests; revoke cuts the child off immediately.
+- **Parent-only settings**: child settings are controlled from the
+  parent phone (synced `safety_rules/remote_config`); changing them on
+  the child phone needs the parent PIN. **Disconnect code**: parent
+  generates a 6-digit code (only its PBKDF2 hash syncs); child needs it
+  to disconnect or switch mode.
+- **Website filter fix**: turning the filter on no longer needs a PIN
+  first; VPN consent flow + retry button; desired state survives
+  restarts and parent remote enable prompts the child in-app.
+- **Approvals in-app only**: parent requests wait in the child Home
+  Approvals inbox (badge + dialog) — no system notifications for
+  approvals. Calls/dial requests still wake the phone.
+- **Email verification**: parent register/login sends a real Firebase
+  verification link; a blocking screen waits for "I verified"
+  (resend + sign out). No fake OTP.
+- **UI text cleanup**: clipped/hidden labels fixed across parent and
+  child screens; version strings read from the installed build.
+
+### Essentials (Part D)
+- **Parent PIN/biometric lock**: set/change/remove in Profile >
+  Security (PBKDF2 hash+salt, separate from vault PIN and disconnect
+  code). Locks on app open and after a configurable background time
+  (immediately/1/2/5/15 min/never; default 2). Fingerprint/face unlock
+  when enabled + enrolled. Forgot PIN = account-password check
+  (Firebase reauth, local account fallback), then set a new PIN.
+  Child mode is unaffected.
+- **In-app update check**: GitHub Releases API (public, no token),
+  checked at most daily + manual "Check update" in Profile > Updates.
+  Newer release shows a Home banner (dismissible per version);
+  Download opens the signed `Guardian.apk` asset in the browser.
+  Automatic failures are silent; manual failures show the reason.
+- **Setup checklist (child)**: notifications, location, usage access,
+  camera, microphone, photos/videos, battery-optimization exemption,
+  background connection, filter VPN running, uninstall protection —
+  each a real Android check with a Fix button (permission request or
+  correct system settings). Ticks sync in
+  `device_status/{deviceId}.checklist`; parent Devices shows them.
+  Entry points: child Setup, Home > Permissions, Settings.
+- **Auto-delete old data**: parent setting 7/30/90 days/never
+  (default 30), synced to the child via remote_config. Daily
+  WorkManager job + throttled on-open cleanup deletes old location
+  history, Folder `file_transfers`+chunks and alerts (local + cloud)
+  on both phones, with counts in Settings > Privacy and logcat.
+  **Messages are never auto-deleted** (very old voice-message audio,
+  being a Folder file, can expire). Rules change: file_transfers
+  delete is now canAccess so the child side can clean up — republish
+  rules (above).
+- **Smaller APK**: release R8 `minifyEnabled` + `shrinkResources`
+  with conservative keeps (Firebase/Hilt/WebRTC/Compose/Room/data
+  classes) in `app/proguard-rules.pro` + `core/consumer-rules.pro`;
+  legacy `:app-parent`/`:app-child` removed from
+  `settings.gradle.kts` (folders kept, CI builds `:core`+`:app`);
+  duplicate app-module `guardian_logo.png` removed (core copy is the
+  one used). **R8 risk**: first minified build must be smoke-tested
+  on a phone (login, pairing, Folder, call, filter) — if anything
+  breaks, the debug APK in the same release is unminified.
+- **Uninstall protection**: visible device admin "Guardian
+  protection" (minimal policies, no wipe/lock/hide). Consent prompt
+  in the setup checklist + child Settings; deactivating from Guardian
+  needs the parent PIN first. Honest limit: Android's own device-admin
+  screen cannot be PIN-locked by any app, so someone holding the
+  phone can still deactivate it there — this makes removal harder,
+  not impossible.
+
 ## 1.3.0 — Premium UI + safety-rule cloud sync (versionCode 4)
 - **Premium design system**: new blue/navy palette (primary `#2563EB`, dark navy `#0B1220`, light background `#F4F7FC`), full light + dark Material 3 schemes, bold headlines / semibold titles, 20dp cards with 1dp borders and subtle shadow, 14dp buttons, status pills. All existing components restyled (same names/signatures); new components: `StatusPill`, `CommandStatusPill` (Pending/Sent/Processing orange, Completed green, Failed red), `SectionHeader`, `QuickControlCard`, `ProgressRing`, `BarChart`, `AvatarInitial`, `SettingRow`.
 - **Theme choice**: System default / Light / Dark (`themeMode` preference; the legacy dark-mode toggle still works and stays in sync). Mode chooser and splash restyled with the navy hero.

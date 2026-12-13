@@ -25,17 +25,36 @@ updating (see docs/FIREBASE_SETUP.md).
 > explicit Android permission + an in-app toggle, show persistent indicators,
 > and can be stopped by the device owner at any time.
 
-## What's new in 1.3.0
+## What's new in 1.4.0
 
-Premium blue/navy design system (full light + dark schemes, System/Light/Dark
-theme choice, 20dp bordered cards, status pills, progress rings and bar
-charts), English + Bangla UI strings (`GuardianStrings`), and **live
-safety-rule/config sync** between parent and child through the Firestore
-`safety_rules` collection (alerts keep using `notifications`; no new
-collections). Republish `backend/firebase/firestore.rules` in the Firebase
-console after updating — sync also works with the previous rules, which
-already allowed owner-only `safety_rules`. Rule sync is last-write-wins and
-needs both phones on the same Firebase account, as before.
+Fixes from the v1.3.0 device test plus six essentials. **Parent Folder**
+tab for every received screenshot/photo/video/voice/gallery file;
+**one-way pairing** (parent code + email entered on the child phone,
+anonymous child auth linked to the parent account, stable deviceId —
+no duplicate Connected devices, no parent password on the child
+phone); **parent-only child settings** with a parent PIN and a
+**disconnect code** (hash-only sync); **website-filter** consent fix;
+**in-app approvals** inbox (no system notifications); **email
+verification** gate for the parent account; UI text cleanup.
+
+Essentials: **parent PIN/biometric app lock** (configurable re-lock,
+forgot-PIN via account password), **in-app update check** against
+GitHub Releases (Home banner + Profile > Updates, downloads the
+signed `Guardian.apk`), **child setup checklist** (10 real permission/
+setting checks with Fix buttons, ticks synced to parent Devices),
+**auto-delete old data** (7/30/90 days/never, default 30, both
+phones, messages never deleted), **smaller APK** (R8 minify +
+shrinkResources, legacy modules excluded from the build), and
+**uninstall protection** (visible "Guardian protection" device admin,
+parent-PIN gate in-app; Android's own admin screen cannot be
+PIN-locked — see CHANGELOG).
+
+**Firebase console steps for 1.4.0:** enable **Anonymous** sign-in
+(Authentication > Sign-in method) and **republish**
+`backend/firebase/firestore.rules` (Firestore > Rules > Publish).
+Pairing and child-side auto-delete need both. See
+[docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md) and
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Features
 
@@ -123,14 +142,16 @@ minSdk 26, Java 17.
 # Generate the wrapper once (CI does this automatically):
 gradle wrapper --gradle-version 8.9
 
-./gradlew :core:testDebugUnitTest :app-parent:testDebugUnitTest :app-child:testDebugUnitTest
-./gradlew :app-parent:assembleDebug :app-child:assembleDebug
+./gradlew :core:testDebugUnitTest :app:testDebugUnitTest
+./gradlew :app:assembleDebug :app:assembleRelease
 ```
 
-Debug APKs land in `app-parent/build/outputs/apk/debug/` and
-`app-child/build/outputs/apk/debug/`. GitHub Actions builds both on every push
-to `main` and publishes them as artifacts; pushing a `v*` tag creates a GitHub
-Release with both APKs. See [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md)
+APKs land in `app/build/outputs/apk/debug/` and
+`app/build/outputs/apk/release/`. GitHub Actions builds the debug APK
+(`Guardian-debug.apk`, unminified) and the signed release APK
+(`Guardian.apk`, R8-minified) on every push to `main`; pushing a `v*`
+tag creates a GitHub Release with both. `:app-parent`/`:app-child`
+are legacy folders, excluded from `settings.gradle.kts`. See [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md)
 for signing and Play submission notes.
 
 ## Docs

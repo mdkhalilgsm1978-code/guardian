@@ -2,12 +2,13 @@ package com.guardian.parental.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
@@ -21,12 +22,20 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -53,6 +62,7 @@ object Routes {
     const val DEVICES = "devices"
     const val ACTIVITY = "activity"
     const val REPORTS = "reports"
+    const val FOLDER = "folder"
     const val ALERTS = "alerts"
     const val NOTIFICATIONS = "notifications"
     const val SETTINGS = "settings"
@@ -78,7 +88,7 @@ object Routes {
 }
 
 private val bottomRoutes = listOf(
-    Routes.HOME, Routes.DEVICES, Routes.REPORTS, Routes.NOTIFICATIONS, Routes.PROFILE
+    Routes.HOME, Routes.DEVICES, Routes.FOLDER, Routes.NOTIFICATIONS, Routes.PROFILE
 )
 
 @Composable
@@ -90,6 +100,50 @@ fun ParentApp(viewModel: ParentViewModel) {
     val unreadAlerts = alerts.count { !it.read }
     val sessionEmail by viewModel.sessionEmail.collectAsStateWithLifecycle()
     val lang by viewModel.language.collectAsStateWithLifecycle()
+    val verificationEmail by viewModel.emailVerificationEmail.collectAsStateWithLifecycle()
+
+    // ---- App-lock PIN (parent mode only; child mode never locks) ----
+    val lockPinSet by viewModel.parentLockPinSet.collectAsStateWithLifecycle()
+    val sessionKnown by viewModel.sessionEmailKnown.collectAsStateWithLifecycle()
+    val lockTimeout by viewModel.parentLockTimeoutMinutes.collectAsStateWithLifecycle()
+    // null = not decided yet this process, true = locked, false = unlocked.
+    var locked by remember { mutableStateOf<Boolean?>(null) }
+    var backgroundedAt by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(lockPinSet, sessionKnown) {
+        if (locked == null && lockPinSet != null &&
+            sessionKnown != "\u0000LOADING"
+        ) {
+            locked = lockPinSet == true && !sessionKnown.isNullOrBlank()
+        }
+        // Signed out while locked: the login screen is not PIN-gated.
+        if (sessionKnown != "\u0000LOADING" && sessionKnown.isNullOrBlank() &&
+            locked == true
+        ) {
+            locked = false
+        }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, lockPinSet, lockTimeout, sessionEmail) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP ->
+                    backgroundedAt = System.currentTimeMillis()
+                Lifecycle.Event.ON_START -> {
+                    val away = System.currentTimeMillis() - backgroundedAt
+                    if (backgroundedAt > 0L && lockPinSet == true &&
+                        !sessionEmail.isNullOrBlank() && lockTimeout >= 0 &&
+                        away >= lockTimeout.toLong() * 60_000L
+                    ) {
+                        locked = true
+                    }
+                    backgroundedAt = 0L
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val itemColors = NavigationBarItemDefaults.colors(
         selectedIconColor = GuardianBlue,
@@ -127,10 +181,10 @@ fun ParentApp(viewModel: ParentViewModel) {
                             colors = itemColors
                         )
                         NavigationBarItem(
-                            selected = currentRoute == Routes.REPORTS,
-                            onClick = { navController.navigateTopLevel(Routes.REPORTS) },
-                            icon = { Icon(Icons.Outlined.BarChart, contentDescription = "Reports") },
-                            label = { Text(tr(lang, "nav_reports", "Reports", "রিপোর্ট")) },
+                            selected = currentRoute == Routes.FOLDER,
+                            onClick = { navController.navigateTopLevel(Routes.FOLDER) },
+                            icon = { Icon(Icons.Outlined.Folder, contentDescription = "Folder") },
+                            label = { Text(tr(lang, "nav_folder", "Folder", "ফোল্ডার")) },
                             colors = itemColors
                         )
                         NavigationBarItem(
@@ -211,6 +265,9 @@ fun ParentApp(viewModel: ParentViewModel) {
             }
             composable(Routes.DEVICES) {
                 DevicesScreen(viewModel = viewModel, navigate = { navController.navigate(it) })
+            }
+            composable(Routes.FOLDER) {
+                FolderScreen(viewModel = viewModel)
             }
             composable(Routes.REPORTS) {
                 ReportsScreen(viewModel = viewModel, navigate = { navController.navigate(it) })
@@ -293,7 +350,11 @@ fun ParentApp(viewModel: ParentViewModel) {
                 CallScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
             }
             composable(Routes.COMMANDS) {
-                CommandsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                CommandsScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenFolder = { navController.navigate(Routes.FOLDER) }
+                )
             }
             composable(Routes.MESSAGES) {
                 val messages by viewModel.messages.collectAsStateWithLifecycle()
@@ -342,6 +403,49 @@ fun ParentApp(viewModel: ParentViewModel) {
                     LegalScreen("Terms of service", TERMS_TEXT)
                 }
             }
+        }
+    }
+
+    // Blocking email-verification gate: covers splash/login/home until
+    // the parent verifies their email or signs out.
+    val gateEmail = verificationEmail
+    if (gateEmail != null) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            EmailVerificationScreen(
+                viewModel = viewModel,
+                email = gateEmail,
+                onVerified = {
+                    navController.navigate(Routes.HOME) {
+                        popUpTo(Routes.SPLASH) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                },
+                onSignOut = {
+                    navController.navigate(Routes.LOGIN) {
+                        popUpTo(Routes.SPLASH) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            )
+        }
+    }
+
+    // App-lock gate: covers everything (including bottom bar) until
+    // the parent unlocks with PIN/biometrics or resets via password.
+    if (locked == true) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            ParentLockScreen(
+                viewModel = viewModel,
+                onUnlocked = { locked = false }
+            )
         }
     }
 }

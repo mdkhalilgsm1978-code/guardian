@@ -308,16 +308,21 @@ class ScreenShareService : Service() {
                 out = ByteArrayOutputStream()
                 scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
             }
-            val uploaded = repo.firebase.uploadBytes(
+            // Kind/device/command metadata so it lands in the parent
+            // Folder; gateway retries once, failure queues pending sync
+            // and is reported Failed below (never silent).
+            val uploaded = repo.uploadMediaBytes(
                 "screenshots/screenshot-${System.currentTimeMillis()}.jpg",
-                out.toByteArray(), "image/jpeg"
+                out.toByteArray(), "image/jpeg",
+                kind = "screenshot",
+                commandRemoteId = screenshotCommandRemoteId
             )
             val url = uploaded.getOrNull()
             if (url != null) {
                 repo.reportCommandResult(
                     screenshotCommandRemoteId, "Completed",
                     resultUrl = url,
-                    resultText = "Screenshot taken with child approval."
+                    resultText = "Screenshot taken on child device. It is in Folder."
                 )
                 NotificationHelper.showAlert(
                     this, "Screenshot sent",

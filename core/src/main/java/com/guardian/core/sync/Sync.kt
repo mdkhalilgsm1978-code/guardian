@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.guardian.core.data.GuardianDatabase
 import com.guardian.core.data.GuardianPreferences
+import com.guardian.core.data.GuardianRepository
 import com.guardian.core.firebase.FirebaseGateway
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
@@ -53,8 +54,33 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 }
 
+/**
+ * Daily auto-delete of old location history / Folder files / alerts
+ * (retention set by the parent, synced to the child; -1 = never).
+ * No network constraint: local cleanup runs offline, cloud deletes
+ * simply fail-count and retry on the next run. Messages never deleted.
+ */
+class CleanupWorker(context: Context, params: WorkerParameters) :
+    CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        return try {
+            val repository = GuardianRepository(
+                GuardianDatabase.get(applicationContext),
+                GuardianPreferences(applicationContext),
+                FirebaseGateway(applicationContext)
+            )
+            repository.cleanupOldData(force = true)
+            Result.success()
+        } catch (e: Exception) {
+            // Never crash-loop; the next daily run retries.
+            Result.success()
+        }
+    }
+}
+
 object SyncScheduler {
     private const val PERIODIC_NAME = "guardian_periodic_sync"
+    private const val CLEANUP_NAME = "guardian_daily_cleanup"
     private const val ONE_TIME_NAME = "guardian_sync_now"
 
     fun schedulePeriodic(context: Context) {
@@ -66,6 +92,12 @@ object SyncScheduler {
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             PERIODIC_NAME, ExistingPeriodicWorkPolicy.KEEP, request
+        )
+        val cleanup = PeriodicWorkRequestBuilder<CleanupWorker>(1, TimeUnit.DAYS)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.HOURS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            CLEANUP_NAME, ExistingPeriodicWorkPolicy.KEEP, cleanup
         )
     }
 

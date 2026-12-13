@@ -19,6 +19,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.FileInputStream
@@ -56,7 +59,9 @@ class FilterVpnService : VpnService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var tunInterface: ParcelFileDescriptor? = null
     private var packetThread: Thread? = null
-    private val forwardExecutor = Executors.newFixedThreadPool(4)
+    // Recreated on each start: shutdown() kills it, and a reused service
+    // instance must not keep a dead executor (allowed DNS would fail).
+    private var forwardExecutor = Executors.newFixedThreadPool(4)
     private val writeLock = Any()
 
     @Volatile private var blockedDomains: Set<String> = emptySet()
@@ -91,10 +96,20 @@ class FilterVpnService : VpnService() {
             // If FGS start is refused the VPN can still run; the system VPN
             // icon remains visible either way.
         }
+        if (forwardExecutor.isShutdown) {
+            forwardExecutor = Executors.newFixedThreadPool(4)
+        }
         if (tunInterface == null) {
             if (!establishTunnel()) {
+                // Keep the desired-state preference ON: clearing it here
+                // silently undid a parent's remote enable whenever consent
+                // was missing/revoked. The UI shows lastError + a
+                // "Grant VPN permission" button instead.
                 isRunning = false
-                scope.launch { repository.preferences.setFilterVpnEnabled(false) }
+                _lastError.value =
+                    "Website filter could not start. Android VPN permission " +
+                        "may be missing — open Guardian > Settings and tap " +
+                        "\"Grant VPN permission\"."
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
@@ -103,13 +118,19 @@ class FilterVpnService : VpnService() {
             startPacketLoop()
         }
         isRunning = true
+        _lastError.value = null
         return START_STICKY
     }
 
     override fun onRevoke() {
-        // Child revoked VPN consent in Android Settings: stop cleanly and
-        // reflect the real state in the toggle.
-        scope.launch { repository.preferences.setFilterVpnEnabled(false) }
+        // Child revoked VPN consent in Android Settings: stop cleanly.
+        // Keep the desired-state preference; the UI shows the filter as
+        // "needs VPN permission" with a grant button (turning it fully
+        // off in Guardian Settings still needs the parent PIN).
+        _lastError.value =
+            "VPN permission was removed in Android Settings, so the " +
+                "website filter is not running."
+
         shutdown()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -451,17 +472,31 @@ class FilterVpnService : VpnService() {
         var isRunning: Boolean = false
             private set
 
-        fun start(context: Context) {
-            try {
+        private val _lastError = MutableStateFlow<String?>(null)
+        /** Why the last start attempt failed, for the child UI. Null = ok. */
+        val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+        fun clearError() {
+            _lastError.value = null
+        }
+
+        /** Returns false (and sets [lastError]) if Android refused the start. */
+        fun start(context: Context): Boolean {
+            return try {
                 val intent = Intent(context, FilterVpnService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     ContextCompat.startForegroundService(context, intent)
                 } else {
                     context.startService(intent)
                 }
+                true
             } catch (e: Exception) {
                 // Background-start restrictions (e.g. after reboot): the
                 // toggle stays on and the filter starts next app open.
+                _lastError.value =
+                    "Website filter could not start (${e.message ?: "Android refused"}). " +
+                        "Open Guardian and try again."
+                false
             }
         }
 

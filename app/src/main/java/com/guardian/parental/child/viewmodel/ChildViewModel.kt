@@ -30,6 +30,7 @@ import com.guardian.parental.child.service.ChildSafetyChecks
 import com.guardian.parental.child.service.FilterVpnService
 import com.guardian.parental.child.service.GuardianService
 import com.guardian.parental.child.service.ScreenShareService
+import com.guardian.parental.child.service.SetupChecklist
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -111,6 +112,21 @@ class ChildViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val filterVpnEnabled = repository.preferences.filterVpnEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    /** Why the website filter last failed to start (shown in Settings). */
+    val filterError: StateFlow<String?> = FilterVpnService.lastError
+
+    /**
+     * True once when the parent remotely turns the filter ON but Android
+     * VPN consent is still missing: ChildApp shows a one-time in-app
+     * prompt to grant it. Dismissing keeps a grant button in Settings.
+     */
+    private val _filterConsentPrompt = MutableStateFlow(false)
+    val filterConsentPrompt: StateFlow<Boolean> = _filterConsentPrompt.asStateFlow()
+
+    fun dismissFilterConsentPrompt() {
+        _filterConsentPrompt.value = false
+    }
     val locationHistoryEnabled = repository.preferences.locationHistoryEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val parentPhone = repository.preferences.parentPhone
@@ -160,6 +176,7 @@ class ChildViewModel @Inject constructor(
 
     fun setBackgroundConnection(enabled: Boolean) {
         viewModelScope.launch {
+            if (!parentSettingsChangeAllowed()) return@launch
             repository.preferences.setBackgroundConnection(enabled)
             if (enabled) {
                 if (isSignedIn) GuardianService.start(appContext)
@@ -183,15 +200,92 @@ class ChildViewModel @Inject constructor(
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
-    /** Email of the parent account this child app is signed in with, if any. */
+    /**
+     * Parent email this child is connected to, if any. v1.4.0 child auth
+     * is anonymous, so this comes from the device link, not Firebase
+     * Auth; legacy installs signed in with the parent account still work.
+     */
     private val _signedInEmail = MutableStateFlow(repository.firebase.currentEmail())
     val signedInEmail: StateFlow<String?> = _signedInEmail.asStateFlow()
-    val isSignedIn: Boolean get() = repository.firebase.currentUid() != null
+    val pairingLink = repository.pairingLink
 
-    /** Remote command waiting for the child's explicit approval (never auto-run). */
-    // Shared with GuardianService so screen-off requests appear here on wake.
-    private val _pendingApproval = ChildCommandBridge.pendingApproval
-    val pendingApproval: StateFlow<RemoteCommand?> = _pendingApproval.asStateFlow()
+    /**
+     * Live sync may run when linked to a parent (anonymous auth) or, on
+     * legacy installs, signed in with the parent account. An anonymous
+     * session still waiting for pairing does not count.
+     */
+    val isSignedIn: Boolean
+        get() = repository.firebase.currentUid() != null &&
+            (repository.firebase.pairedOwnerUid() != null ||
+                repository.firebase.currentEmail() != null)
+
+    /** Parent PIN unlock for locked settings, valid a few minutes. */
+    private val _parentSettingsUnlocked = MutableStateFlow(false)
+    val parentSettingsUnlocked: StateFlow<Boolean> = _parentSettingsUnlocked.asStateFlow()
+    private var parentSettingsUnlockedUntil = 0L
+
+    fun unlockParentSettings(pin: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            when {
+                repository.validateDisconnectCode(pin) -> {
+                    parentSettingsUnlockedUntil = System.currentTimeMillis() + 5 * 60 * 1000L
+                    _parentSettingsUnlocked.value = true
+                    onResult(true, "Parent settings unlocked for 5 minutes.")
+                }
+                !repository.hasDisconnectCode() -> onResult(
+                    false,
+                    "No parent PIN is set yet. Ask your parent to generate a " +
+                        "disconnect code in Guardian Parent > Pair device."
+                )
+                else -> onResult(false, "That parent PIN is not correct or has expired.")
+            }
+        }
+    }
+
+    /**
+     * Locked (parent-controlled) settings may only change locally during
+     * a PIN unlock, or before pairing. Parent changes sync automatically
+     * and bypass this (they write preferences in the repository).
+     */
+    private suspend fun parentSettingsChangeAllowed(): Boolean {
+        val paired = repository.firebase.pairedOwnerUid() != null ||
+            !repository.preferences.pairedParentName.first().isNullOrBlank()
+        if (!paired) return true
+        if (System.currentTimeMillis() < parentSettingsUnlockedUntil) return true
+        _parentSettingsUnlocked.value = false
+        _statusMessage.value =
+            "This setting is controlled by your parent. Tap it and enter the " +
+                "parent PIN to change it on this phone."
+        return false
+    }
+
+    /**
+     * Approval inbox (in-app only, no system notifications): every remote
+     * command waiting for the child's explicit decision. Shared with
+     * GuardianService so screen-off requests are waiting here, with a
+     * badge, next time Guardian is open.
+     */
+    val pendingApprovals: StateFlow<List<RemoteCommand>> =
+        ChildCommandBridge.pendingApprovals.asStateFlow()
+
+    /** First inbox item, shown as a dialog while Guardian is open. */
+    val pendingApproval: StateFlow<RemoteCommand?> = pendingApprovals
+        .map { it.firstOrNull() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Approved from the inbox; ChildApp root runs the system UI flow. */
+    val approvedAction: StateFlow<RemoteCommand?> =
+        ChildCommandBridge.approvedAction.asStateFlow()
+
+    fun consumeApprovedAction() {
+        ChildCommandBridge.approvedAction.value = null
+    }
+
+    /** Approve from the Home Approvals section (dialog or inbox row). */
+    fun approveFromInbox(command: RemoteCommand) {
+        ChildCommandBridge.removeApproval(command)
+        ChildCommandBridge.approvedAction.value = command
+    }
 
     private val _flashlightOn = MutableStateFlow(DeviceActions.flashlightOn)
     val flashlightOn: StateFlow<Boolean> = _flashlightOn.asStateFlow()
@@ -216,6 +310,10 @@ class ChildViewModel @Inject constructor(
         get() = ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 
+    val hasCameraPermission: Boolean
+        get() = ContextCompat.checkSelfPermission(appContext, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+
     val hasUsageAccess: Boolean get() = usageStatsProvider.hasUsageAccess()
     val hasLocationPermission: Boolean get() = locationProvider.hasPermission()
     val hasMediaPermission: Boolean get() = DeviceActions.hasMediaPermission(appContext)
@@ -227,8 +325,17 @@ class ChildViewModel @Inject constructor(
         refresh()
         viewModelScope.launch {
             repository.seedDefaultRulesIfEmpty()
-            if (repository.preferences.deviceId.first().isNullOrBlank()) {
-                repository.preferences.setDeviceId(GuardianRepository.newDeviceId())
+            // Stable device identity: created once, reused forever, so the
+            // parent never sees duplicate "Connected" devices for this phone.
+            repository.ensureStableDeviceId()
+            // Restore the connected-parent display + link listener. An
+            // anonymous session with a pending request resumes waiting;
+            // a linked device resumes Connected without any password.
+            repository.preferences.pairedParentEmail.first()?.let { email ->
+                if (_signedInEmail.value == null) _signedInEmail.value = email
+            }
+            if (repository.firebase.currentUid() != null) {
+                repository.startChildLinkListener()
             }
             if (isSignedIn) {
                 startLiveSync()
@@ -238,27 +345,101 @@ class ChildViewModel @Inject constructor(
                 }
             }
         }
+        observePairingLink()
         observeIncomingCallForAutoAnswer()
         observeIncomingCallForWake()
         // v1.3.0 checks on app open, then once a minute while the UI lives
         // (GuardianService runs the same throttled checks in background).
         runSafetyChecks(force = true)
+        // Auto-delete old data on app open (throttled; daily worker too).
+        viewModelScope.launch { repository.cleanupOldData(force = false) }
         viewModelScope.launch {
-            // Restart the website filter if the child left it on and VPN
-            // consent is still granted (prepare() == null).
+            // Restart the website filter if it is meant to be on and VPN
+            // consent is still granted (prepare() == null). If consent is
+            // missing, KEEP the preference on (it is the desired state,
+            // possibly set remotely by the parent — resetting it here
+            // silently undid the parent's enable and the toggle could
+            // never be turned on) and prompt once in-app instead.
             if (repository.preferences.filterVpnEnabled.first() &&
                 !FilterVpnService.isRunning
             ) {
                 if (android.net.VpnService.prepare(appContext) == null) {
-                    FilterVpnService.start(appContext)
+                    startFilterAndVerify()
                 } else {
-                    // Consent was revoked in Android Settings: reflect reality.
-                    repository.preferences.setFilterVpnEnabled(false)
+                    _filterConsentPrompt.value = true
                 }
             }
             while (true) {
                 delay(60_000L)
                 runSafetyChecks(force = false)
+            }
+        }
+    }
+
+    private var lastConnectedOwnerUid: String? = null
+    private var filterConsentPromptShownForRemoteEnable = false
+
+    /** Reacts to Connected / revoked transitions from the device link. */
+    private fun observePairingLink() {
+        viewModelScope.launch {
+            repository.pairingLink.collect { link ->
+                when {
+                    link.connected && link.ownerUid != lastConnectedOwnerUid -> {
+                        lastConnectedOwnerUid = link.ownerUid
+                        _signedInEmail.value = link.parentEmail.ifBlank { _signedInEmail.value }
+                        _statusMessage.value =
+                            "Connected to ${link.parentEmail.ifBlank { "your parent" }}. " +
+                                "Live sync is on — everything shared stays visible here."
+                        startLiveSync()
+                        publishStatusAndApps(force = true)
+                        if (repository.preferences.backgroundConnection.first()) {
+                            GuardianService.start(appContext)
+                        }
+                    }
+                    link.revoked -> {
+                        lastConnectedOwnerUid = null
+                        _signedInEmail.value = null
+                        GuardianService.stop(appContext)
+                        FilterVpnService.stop(appContext)
+                        _statusMessage.value =
+                            "Your parent disconnected this device. Guardian is no " +
+                                "longer sharing with them. Pair again with a new code " +
+                                "to reconnect."
+                    }
+                }
+            }
+        }
+        // Parent-controlled background connection / filter apply live.
+        viewModelScope.launch {
+            repository.remoteConfig.collect { config ->
+                if (config.isEmpty()) return@collect
+                config["backgroundConnection"]?.let { enabled ->
+                    if (enabled && isSignedIn) GuardianService.start(appContext)
+                    if (!enabled) GuardianService.stop(appContext)
+                }
+                config["filterVpnEnabled"]?.let { enabled ->
+                    if (enabled && !FilterVpnService.isRunning) {
+                        if (android.net.VpnService.prepare(appContext) == null) {
+                            startFilterAndVerify()
+                        } else if (!filterConsentPromptShownForRemoteEnable) {
+                            // Parent turned it on remotely; Android still
+                            // needs the child's VPN consent. Prompt once
+                            // in-app (Settings keeps a grant button).
+                            filterConsentPromptShownForRemoteEnable = true
+                            _filterConsentPrompt.value = true
+                            _statusMessage.value =
+                                "Your parent turned on the website filter. " +
+                                    "Tap Grant VPN permission so it can start."
+                        }
+                    }
+                    if (!enabled) {
+                        filterConsentPromptShownForRemoteEnable = false
+                        _filterConsentPrompt.value = false
+                        if (FilterVpnService.isRunning) {
+                            FilterVpnService.stop(appContext)
+                        }
+                    }
+                }
             }
         }
     }
@@ -306,9 +487,11 @@ class ChildViewModel @Inject constructor(
                     appContext, "Auto-answering parent call",
                     "You turned on Call auto-answer in Guardian Child. Open the app to mute or end the call."
                 )
-                val pending = _pendingApproval.value
-                if (pending != null && (pending.type == "CALL_REQUEST" || pending.type == "CALL")) {
-                    _pendingApproval.value = null
+                val pending = pendingApprovals.value.firstOrNull {
+                    it.type == "CALL_REQUEST" || it.type == "CALL"
+                }
+                if (pending != null) {
+                    ChildCommandBridge.removeApproval(pending)
                     report(pending, "Completed", resultText = "Call auto-answered (standing consent ON).")
                 }
                 callEngine.acceptCall(signal.callId)
@@ -334,13 +517,19 @@ class ChildViewModel @Inject constructor(
 
     override fun onCleared() {
         ChildCommandBridge.uiHandler = null
+        ChildCommandBridge.uiForeground = false
         // Hand command handling back to the foreground service dispatcher.
+        // Commands must never be dropped here: the repository marks each
+        // command handled once, so a dropped command would never re-fire.
         if (GuardianService.isRunning) {
             repository.startLiveSync("CHILD") { command ->
                 val ui = ChildCommandBridge.uiHandler
-                if (ui != null) ui(command)
-                // If no UI, GuardianService re-registers its own dispatcher
-                // on next start/FCM wake; commands stay Pending meanwhile.
+                val background = ChildCommandBridge.backgroundHandler
+                when {
+                    ui != null && ChildCommandBridge.uiForeground -> ui(command)
+                    background != null -> background(command)
+                    ui != null -> ui(command)
+                }
             }
         }
         super.onCleared()
@@ -391,8 +580,7 @@ class ChildViewModel @Inject constructor(
         if (!isSignedIn) return
         try {
             val info = deviceInfoProvider.current()
-            val deviceId = repository.preferences.deviceId.first()
-                ?: GuardianRepository.newDeviceId().also { repository.preferences.setDeviceId(it) }
+            val deviceId = repository.ensureStableDeviceId()
             repository.publishDeviceStatus(
                 deviceId = deviceId,
                 deviceName = info.model,
@@ -401,6 +589,10 @@ class ChildViewModel @Inject constructor(
                 batteryPercent = info.batteryPercent,
                 networkType = info.networkType,
                 toggles = currentToggles()
+            )
+            // Setup-checklist ticks ride in the same device_status doc.
+            repository.publishChecklist(
+                deviceId, SetupChecklist.evaluate(appContext)
             )
         } catch (e: Exception) {
             // Publishing is best-effort; live listeners still work.
@@ -422,6 +614,67 @@ class ChildViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Re-evaluates the setup checklist and syncs ticks to the parent.
+     * Called when the checklist screen opens/resumes and after a Fix.
+     */
+    fun refreshChecklist(onDone: (Map<String, Boolean>) -> Unit = {}) {
+        viewModelScope.launch {
+            val items = SetupChecklist.evaluate(appContext)
+            _checklist.value = items
+            if (isSignedIn) {
+                val deviceId = repository.ensureStableDeviceId()
+                repository.publishChecklist(deviceId, items)
+            }
+            onDone(items)
+        }
+    }
+
+    private val _checklist = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val checklist: StateFlow<Map<String, Boolean>> = _checklist.asStateFlow()
+
+    /**
+     * Checklist Fix for background connection: turning it ON is the
+     * protective direction, so no parent PIN is needed (turning it OFF
+     * in Settings still is). Starts the service when paired.
+     */
+    fun enableBackgroundConnectionFromChecklist() {
+        viewModelScope.launch {
+            repository.preferences.setBackgroundConnection(true)
+            if (isSignedIn) GuardianService.start(appContext)
+            _statusMessage.value =
+                "Background connection ON. Parent requests arrive " +
+                    "instantly, even with the screen off."
+            delay(600)
+            refreshChecklist()
+        }
+    }
+
+    /**
+     * Parent-code gate for opening Android's device-admin settings to
+     * deactivate uninstall protection. Before pairing there is no code
+     * yet, so it is allowed; while paired the disconnect/parent PIN is
+     * required. (Android's own deactivation screen cannot be PIN-locked
+     * by any app — the UI says this honestly.)
+     */
+    fun verifyParentCodeForAdmin(pin: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val paired = repository.firebase.pairedOwnerUid() != null ||
+                !repository.preferences.pairedParentName.first().isNullOrBlank()
+            when {
+                !paired -> onResult(true, "Not paired yet.")
+                repository.validateDisconnectCode(pin) ->
+                    onResult(true, "Parent code accepted.")
+                !repository.hasDisconnectCode() -> onResult(
+                    false,
+                    "No parent PIN is set yet. Ask your parent to generate " +
+                        "a disconnect code in Guardian Parent > Pair device."
+                )
+                else -> onResult(false, "That parent PIN is not correct or has expired.")
+            }
+        }
+    }
+
     // Standing-consent toggle setters: save, then republish device status so
     // the parent app shows the current consent state.
     fun setRemotePaused(value: Boolean) = updateToggle { repository.preferences.setRemotePaused(value) }
@@ -435,100 +688,61 @@ class ChildViewModel @Inject constructor(
 
     private fun updateToggle(save: suspend () -> Unit) {
         viewModelScope.launch {
+            if (!parentSettingsChangeAllowed()) return@launch
             save()
             publishStatusOnly()
         }
     }
 
-    // ---- Pairing + sign-in (same parent account on both phones) ----
+    // ---- Pairing (parent email + code only; anonymous child auth) ----
 
     /**
-     * Child-side pairing approval: the child enters/scans the parent's code
-     * and explicitly approves. When Firebase is configured the child app must
-     * first sign in with the SAME parent account; a failed sign-in aborts
-     * pairing (nothing is paired) with a clear error.
+     * Child-side pairing: enter the parent's email and the 6-digit code
+     * from the parent phone. No parent password, no reverse code. The
+     * parent app auto-approves; [pairingLink] flips to Connected and the
+     * setup screen moves on. onResult(true, ...) means the request was
+     * sent and this phone is waiting — not yet connected.
      */
-    fun approvePairing(
+    fun pairWithParent(
+        parentEmail: String,
         code: String,
-        parentName: String,
-        email: String,
-        password: String,
         onResult: (Boolean, String) -> Unit
     ) {
         viewModelScope.launch {
-            if (!pairingManager.isWellFormed(code)) {
-                onResult(false, "That code doesn't look right. Ask your parent for the 6-digit code.")
-                return@launch
-            }
-            if (firebaseConfigured && !isSignedIn) {
-                if (email.isBlank() || password.isBlank()) {
-                    onResult(
-                        false,
-                        "Enter your parent's email and password. Both phones sign in with the same parent account so they can sync."
-                    )
-                    return@launch
-                }
-                val signIn = repository.firebase.signIn(email.trim(), password)
-                if (signIn.isFailure) {
-                    onResult(
-                        false,
-                        "Sign-in failed: ${signIn.exceptionOrNull()?.message ?: "check the email and password"} " +
-                            "Use the same email and password as the Parent app. Pairing was not completed."
-                    )
-                    return@launch
-                }
-            }
-            val signedIn = repository.firebase.currentEmail()
-            _signedInEmail.value = signedIn
-            if (signedIn != null) {
-                repository.preferences.setSession(signedIn, parentName.ifBlank { "Parent" })
-            }
             val info = deviceInfoProvider.current()
-            val deviceId = repository.preferences.deviceId.first() ?: GuardianRepository.newDeviceId()
-            repository.preferences.setDeviceId(deviceId)
-            repository.saveDevice(
-                PairedDevice(
-                    deviceId = deviceId,
-                    deviceName = info.model,
-                    model = "${info.manufacturer} ${info.model}",
-                    androidVersion = info.androidVersion,
-                    ownerParentId = parentName.ifBlank { "Parent" },
-                    paired = true,
-                    revoked = false,
-                    batteryPercent = info.batteryPercent,
-                    networkType = info.networkType,
-                    lastSyncMillis = System.currentTimeMillis(),
-                    pairedAtMillis = System.currentTimeMillis()
-                )
+            val result = repository.requestPairing(
+                parentEmail = parentEmail,
+                enteredCode = code,
+                deviceName = info.model,
+                model = "${info.manufacturer} ${info.model}"
             )
-            repository.preferences.setPairedParentName(parentName.ifBlank { "Parent" })
-            repository.addAlert("SYNC", "Connected to parent", "This device is now paired with ${parentName.ifBlank { "your parent" }}.")
-            if (isSignedIn) {
-                startLiveSync()
-                publishStatusAndApps(force = true)
-            } else if (!firebaseConfigured) {
-                repository.queueSync("CHILD_PAIRED", deviceId)
-            }
-            onResult(
-                true,
-                if (isSignedIn) {
-                    "Paired and signed in! Your parent can now see the safety info you share."
-                } else {
-                    "Paired on this device. Live sync starts when Firebase is configured."
+            result.onSuccess { message -> onResult(true, message) }
+                .onFailure { error ->
+                    onResult(false, error.message ?: "Pairing failed. Check the email and code.")
                 }
-            )
         }
     }
 
-    /** Home sign-in card for already-paired devices that are not signed in yet. */
+    /**
+     * Legacy home sign-in card: only for installs paired before v1.4.0
+     * that are not linked yet. New pairing never asks for a password.
+     */
     fun signInParent(email: String, password: String, onResult: (Boolean, String) -> Unit) {
         viewModelScope.launch {
+            if (repository.firebase.pairedOwnerUid() != null) {
+                onResult(true, "Already connected to your parent. No password is needed on this phone.")
+                return@launch
+            }
             if (!firebaseConfigured) {
                 onResult(false, "Firebase is not configured in this build, so live sync is unavailable.")
                 return@launch
             }
             if (email.isBlank() || password.isBlank()) {
-                onResult(false, "Enter your parent's email and password (same account as the Parent app).")
+                onResult(
+                    false,
+                    "Enter your parent's email and password, or disconnect and pair " +
+                        "again with just the parent email and a pairing code."
+                )
                 return@launch
             }
             val result = repository.firebase.signIn(email.trim(), password)
@@ -549,30 +763,77 @@ class ChildViewModel @Inject constructor(
         }
     }
 
-    fun disconnectParent() {
+    /**
+     * Disconnect requires the parent disconnect code — no code, no
+     * disconnect (while paired). The parent generates the code in
+     * Guardian Parent > Pair device; only its hash is stored here.
+     */
+    fun disconnectParent(pin: String, onResult: (Boolean, String) -> Unit) {
         viewModelScope.launch {
-            FilterVpnService.stop(appContext)
-            repository.preferences.setFilterVpnEnabled(false)
-            GuardianService.stop(appContext)
-            repository.stopLiveSync()
-            try {
-                ScreenShareService.stop(appContext)
-            } catch (e: Exception) {
-                // Service may not be running.
+            val paired = repository.firebase.pairedOwnerUid() != null ||
+                !repository.preferences.pairedParentName.first().isNullOrBlank()
+            if (paired && !repository.validateDisconnectCode(pin)) {
+                onResult(
+                    false,
+                    if (!repository.hasDisconnectCode()) {
+                        "Ask your parent to generate a disconnect code in Guardian " +
+                            "Parent > Pair device first. Without that code this phone " +
+                            "stays connected."
+                    } else {
+                        "That disconnect code is not correct or has expired. " +
+                            "Ask your parent for the current code."
+                    }
+                )
+                return@launch
             }
-            if (DeviceActions.flashlightOn) DeviceActions.setFlashlight(appContext, false)
-            _flashlightOn.value = false
-            if (callState.value.phase != CallPhase.IDLE) callEngine.endCall()
-            callEngine.reset()
-            _pendingApproval.value = null
-            repository.firebase.signOut()
-            _signedInEmail.value = null
-            repository.preferences.setSession(null, null)
-            devices.value.forEach { repository.revokeDevice(it.deviceId) }
-            repository.preferences.setPairedParentName(null)
-            repository.preferences.setLocationSharingEnabled(false)
-            _statusMessage.value = "Disconnected and signed out. Location sharing is off."
+            performDisconnect()
+            onResult(true, "Disconnected. Location sharing is off.")
         }
+    }
+
+    /** Switch Parent/Child mode: same parent-code rule while paired. */
+    fun switchMode(pin: String, onResult: (Boolean, String) -> Unit) {
+        viewModelScope.launch {
+            val paired = repository.firebase.pairedOwnerUid() != null ||
+                !repository.preferences.pairedParentName.first().isNullOrBlank()
+            if (paired && !repository.validateDisconnectCode(pin)) {
+                onResult(
+                    false,
+                    "Enter the parent disconnect code to switch mode. Your parent " +
+                        "generates it in Guardian Parent > Pair device."
+                )
+                return@launch
+            }
+            repository.preferences.setAppMode(null)
+            onResult(true, "Mode cleared. Choose Parent or Child mode.")
+        }
+    }
+
+    private suspend fun performDisconnect() {
+        FilterVpnService.stop(appContext)
+        repository.preferences.setFilterVpnEnabled(false)
+        GuardianService.stop(appContext)
+        repository.stopChildLinkListener()
+        repository.stopLiveSync()
+        try {
+            ScreenShareService.stop(appContext)
+        } catch (e: Exception) {
+            // Service may not be running.
+        }
+        if (DeviceActions.flashlightOn) DeviceActions.setFlashlight(appContext, false)
+        _flashlightOn.value = false
+        if (callState.value.phase != CallPhase.IDLE) callEngine.endCall()
+        callEngine.reset()
+        ChildCommandBridge.clearApprovals()
+        repository.firebase.signOut()
+        _signedInEmail.value = null
+        lastConnectedOwnerUid = null
+        repository.preferences.setSession(null, null)
+        repository.preferences.setPairedOwner(null, null)
+        devices.value.forEach { repository.revokeDevice(it.deviceId) }
+        repository.preferences.setPairedParentName(null)
+        repository.preferences.setLocationSharingEnabled(false)
+        _statusMessage.value = "Disconnected and signed out. Location sharing is off."
     }
 
     // ---- Remote command executor (every action is visible; nothing stealth) ----
@@ -584,7 +845,8 @@ class ChildViewModel @Inject constructor(
      * - Gated type + its toggle ON: run without our approval dialog, but
      *   always with a notification; Android system consent/camera still shows
      *   for screenshot, screen share, photo and video.
-     * - Gated type + toggle OFF: approval dialog (pendingApproval) first.
+     * - Gated type + toggle OFF: approval inbox first (in-app only, no
+     *   system notification; badge + dialog when Guardian is open).
      */
     private fun handleRemoteCommand(command: RemoteCommand) {
         viewModelScope.launch {
@@ -608,7 +870,7 @@ class ChildViewModel @Inject constructor(
                     if (!number.matches(Regex("^\\+?[0-9]{3,15}$"))) {
                         report(command, "Failed", resultText = "Invalid phone number in call request.")
                     } else {
-                        _pendingApproval.value = command.copy(payload = number)
+                        ChildCommandBridge.enqueueApproval(command.copy(payload = number))
                         NotificationHelper.showFullScreenAlert(
                             appContext,
                             "Parent wants you to call $number",
@@ -635,12 +897,17 @@ class ChildViewModel @Inject constructor(
                     }
                     toggleOn -> executeAutoApproved(command)
                     else -> {
-                        _pendingApproval.value = command
-                        NotificationHelper.showFullScreenAlert(
-                            appContext,
-                            approvalTitle(command.type),
-                            "Open Guardian to approve or decline. Nothing happens without your approval."
-                        )
+                        // In-app only: inbox + badge + dialog when open.
+                        // No system notification for approvals. Calls
+                        // still ring/wake (kept deliberately).
+                        ChildCommandBridge.enqueueApproval(command)
+                        if (command.type == "CALL_REQUEST" || command.type == "CALL") {
+                            NotificationHelper.showFullScreenAlert(
+                                appContext,
+                                approvalTitle(command.type),
+                                "Open Guardian to accept or decline. Microphone only turns on if you accept."
+                            )
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -662,7 +929,12 @@ class ChildViewModel @Inject constructor(
                 )
                 _statusMessage.value =
                     approvalTitle(command.type) + " — auto-approved by your standing consent setting."
-                // ChildApp launches the system consent/camera UI for this.
+                // Parent sees Processing (not silent Pending), and a
+                // watchdog fails the command visibly if the Android
+                // consent/camera screen is never completed.
+                report(command, "Processing")
+                watchMediaCommand(command)
+                // ChildApp launches the consent/visible-camera UI for this.
                 _autoAction.value = command
             }
             "CALL_REQUEST", "CALL" -> {
@@ -675,7 +947,7 @@ class ChildViewModel @Inject constructor(
                 } else {
                     // No mic permission yet: fall back to the approval dialog,
                     // which asks for the microphone permission first.
-                    _pendingApproval.value = command
+                    ChildCommandBridge.enqueueApproval(command)
                     NotificationHelper.showAlert(
                         appContext, approvalTitle(command.type),
                         "Open Guardian Child to approve and grant microphone permission."
@@ -690,9 +962,37 @@ class ChildViewModel @Inject constructor(
         }
     }
 
+    /**
+     * If an auto-approved capture/share is still Pending/Processing after
+     * 4 minutes (consent prompt ignored, camera never opened, upload
+     * stuck), mark it Failed with the reason so the parent Folder shows
+     * the failure instead of waiting forever. A late completion still
+     * overwrites this with Completed + the file.
+     */
+    fun watchMediaCommand(command: RemoteCommand) {
+        if (command.remoteId.isBlank()) return
+        viewModelScope.launch {
+            delay(4 * 60 * 1000L)
+            val status = try {
+                repository.commandStatus(command.remoteId)
+            } catch (e: Exception) {
+                null
+            }
+            if (status == "Pending" || status == "Processing") {
+                report(
+                    command, "Failed",
+                    resultText = "Not completed on the child device within " +
+                        "4 minutes. Android's permission/camera screen may " +
+                        "not have been finished, or the phone stayed locked. " +
+                        "Please send the request again."
+                )
+            }
+        }
+    }
+
     /** Child tapped Approve in the dialog for a directly-executable command. */
     fun executeApprovedCommand(command: RemoteCommand) {
-        if (_pendingApproval.value?.remoteId == command.remoteId) _pendingApproval.value = null
+        ChildCommandBridge.removeApproval(command)
         viewModelScope.launch {
             report(command, "Processing")
             try {
@@ -864,7 +1164,7 @@ class ChildViewModel @Inject constructor(
             report(command, "Failed", resultText = "Location unavailable on child device right now.")
             return
         }
-        val deviceId = repository.preferences.deviceId.first() ?: "this-device"
+        val deviceId = repository.ensureStableDeviceId()
         repository.recordLocation(
             LocationRecord(
                 deviceId = deviceId,
@@ -877,7 +1177,7 @@ class ChildViewModel @Inject constructor(
         repository.firebase.pushDocument(
             "location_shares", null,
             mapOf(
-                "ownerUid" to (repository.firebase.currentUid() ?: ""),
+                "ownerUid" to (repository.firebase.currentOwnerUid() ?: ""),
                 "deviceId" to deviceId,
                 "latitude" to location.latitude,
                 "longitude" to location.longitude,
@@ -939,7 +1239,10 @@ class ChildViewModel @Inject constructor(
             return
         }
         val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val uploaded = repository.firebase.uploadFile("gallery/$safeName", file, mimeType)
+        val uploaded = repository.uploadMediaFile(
+            "gallery/$safeName", file, mimeType,
+            kind = "gallery", commandRemoteId = command.remoteId
+        )
         val url = uploaded.getOrNull()
         if (url != null) {
             report(command, "Completed", resultUrl = url, resultText = "Uploaded \"$displayName\".")
@@ -971,13 +1274,19 @@ class ChildViewModel @Inject constructor(
 
     // ---- Approval flow (screenshot / photo / video / screen share / call) ----
 
-    fun clearPendingApproval() {
-        _pendingApproval.value = null
+    fun clearPendingApproval(command: RemoteCommand? = null) {
+        if (command != null) ChildCommandBridge.removeApproval(command)
+        else pendingApproval.value?.let { ChildCommandBridge.removeApproval(it) }
     }
 
     fun denyPendingApproval() {
-        val command = _pendingApproval.value ?: return
-        _pendingApproval.value = null
+        val command = pendingApproval.value ?: return
+        denyApproval(command)
+    }
+
+    /** Decline one inbox item (Home Approvals section or dialog). */
+    fun denyApproval(command: RemoteCommand) {
+        ChildCommandBridge.removeApproval(command)
         if (command.type == "CALL_REQUEST" || command.type == "CALL") {
             incomingCall.value?.callId?.let { callEngine.rejectCall(it) }
         }
@@ -987,7 +1296,7 @@ class ChildViewModel @Inject constructor(
 
     /** Child approved a call request; mic permission must already be granted. */
     fun approveCallRequest(command: RemoteCommand) {
-        if (_pendingApproval.value?.remoteId == command.remoteId) _pendingApproval.value = null
+        ChildCommandBridge.removeApproval(command)
         val callId = incomingCall.value?.callId
         if (callId != null) {
             callEngine.acceptCall(callId)
@@ -1068,13 +1377,28 @@ class ChildViewModel @Inject constructor(
                     uploadFile = file
                     uploadMime = mimeType
                 }
-                val uploaded = repository.firebase.uploadFile(
-                    "captures/${System.currentTimeMillis()}-${uploadFile.name}", uploadFile, uploadMime
+                val uploaded = repository.uploadMediaFile(
+                    "captures/${System.currentTimeMillis()}-${uploadFile.name}",
+                    uploadFile, uploadMime,
+                    kind = if (isVideo) "video" else "photo",
+                    commandRemoteId = command.remoteId
                 )
                 val url = uploaded.getOrNull()
                 if (url != null) {
-                    report(command, "Completed", resultUrl = url, resultText = "Capture uploaded by child.")
-                    _statusMessage.value = "Capture sent to your parent."
+                    report(
+                        command, "Completed", resultUrl = url,
+                        resultText = if (isVideo) {
+                            "Video uploaded by child. It is in Folder."
+                        } else {
+                            "Photo uploaded by child. It is in Folder."
+                        }
+                    )
+                    _statusMessage.value = "Capture sent to your parent (Folder)."
+                    // Uploaded: local capture copies are no longer needed.
+                    try { uploadFile.delete() } catch (ignored: Exception) { }
+                    if (uploadFile != file) {
+                        try { file.delete() } catch (ignored: Exception) { }
+                    }
                 } else {
                     report(
                         command, "Failed",
@@ -1091,7 +1415,9 @@ class ChildViewModel @Inject constructor(
 
     /** Accept from banner/call screen; routes through approval report if pending. */
     fun acceptCallUi() {
-        val pending = _pendingApproval.value
+        val pending = pendingApprovals.value.firstOrNull {
+            it.type == "CALL_REQUEST" || it.type == "CALL"
+        }
         if (pending != null && (pending.type == "CALL_REQUEST" || pending.type == "CALL")) {
             approveCallRequest(pending)
             return
@@ -1105,9 +1431,11 @@ class ChildViewModel @Inject constructor(
     }
 
     fun rejectCallUi() {
-        val pending = _pendingApproval.value
-        if (pending != null && (pending.type == "CALL_REQUEST" || pending.type == "CALL")) {
-            denyPendingApproval()
+        val pending = pendingApprovals.value.firstOrNull {
+            it.type == "CALL_REQUEST" || it.type == "CALL"
+        }
+        if (pending != null) {
+            denyApproval(pending)
             return
         }
         incomingCall.value?.callId?.let { callEngine.rejectCall(it) }
@@ -1116,7 +1444,7 @@ class ChildViewModel @Inject constructor(
 
     fun startCallToParent() {
         if (!isSignedIn) {
-            _statusMessage.value = "Sign in with your parent's account first so calls can connect."
+            _statusMessage.value = "Connect with your parent first (parent email + pairing code) so calls can connect."
             return
         }
         callEngine.startCall()
@@ -1158,7 +1486,7 @@ class ChildViewModel @Inject constructor(
     /** Returns (success, human-readable result). Caller checks permission. */
     private suspend fun syncGalleryInternal(): Pair<Boolean, String> {
         return try {
-            val deviceId = repository.preferences.deviceId.first() ?: "this-device"
+            val deviceId = repository.ensureStableDeviceId()
             val items = withContext(Dispatchers.IO) {
                 DeviceActions.queryGallery(appContext, deviceId, limit = 200)
             }
@@ -1175,6 +1503,7 @@ class ChildViewModel @Inject constructor(
 
     fun setLocationSharing(enabled: Boolean) {
         viewModelScope.launch {
+            if (!parentSettingsChangeAllowed()) return@launch
             repository.preferences.setLocationSharingEnabled(enabled)
             if (enabled) {
                 shareLocationNow()
@@ -1198,7 +1527,7 @@ class ChildViewModel @Inject constructor(
                     "Location unavailable right now. Try again outdoors or with GPS on."
                 }
             } else {
-                val deviceId = repository.preferences.deviceId.first() ?: "this-device"
+                val deviceId = repository.ensureStableDeviceId()
                 repository.recordLocation(
                     LocationRecord(
                         deviceId = deviceId,
@@ -1220,7 +1549,7 @@ class ChildViewModel @Inject constructor(
                             "accuracyMeters" to location.accuracyMeters.toDouble(),
                             "accuracy" to location.accuracyMeters.toDouble(),
                             "recordedAtMillis" to location.recordedAtMillis,
-                            "ownerUid" to (repository.firebase.currentUid() ?: "")
+                            "ownerUid" to (repository.firebase.currentOwnerUid() ?: "")
                         )
                     )
                 } else {
@@ -1256,7 +1585,7 @@ class ChildViewModel @Inject constructor(
                     null
                 }
                 if (location != null) {
-                    val deviceId = repository.preferences.deviceId.first() ?: "this-device"
+                    val deviceId = repository.ensureStableDeviceId()
                     repository.recordLocation(
                         LocationRecord(
                             deviceId = deviceId,
@@ -1270,7 +1599,7 @@ class ChildViewModel @Inject constructor(
                         repository.firebase.pushDocument(
                             "location_shares", null,
                             mapOf(
-                                "ownerUid" to (repository.firebase.currentUid() ?: ""),
+                                "ownerUid" to (repository.firebase.currentOwnerUid() ?: ""),
                                 "deviceId" to deviceId,
                                 "latitude" to location.latitude,
                                 "longitude" to location.longitude,
@@ -1380,21 +1709,51 @@ class ChildViewModel @Inject constructor(
         viewModelScope.launch { repository.preferences.setVibrationEnabled(value) }
 
     fun setLocationHistoryEnabled(value: Boolean) =
-        viewModelScope.launch { repository.preferences.setLocationHistoryEnabled(value) }
+        viewModelScope.launch {
+            if (!parentSettingsChangeAllowed()) return@launch
+            repository.preferences.setLocationHistoryEnabled(value)
+        }
 
-    /** Called after Android's VPN consent was granted in the UI. */
+    /**
+     * Called after Android's VPN consent was granted in the UI. Turning
+     * the filter ON never needs the parent PIN (only turning it OFF
+     * does) — requiring a PIN here made the toggle impossible to turn
+     * on when no disconnect code had been generated yet.
+     */
     fun onFilterVpnConsentGranted() {
+        _filterConsentPrompt.value = false
         viewModelScope.launch {
             repository.preferences.setFilterVpnEnabled(true)
-            FilterVpnService.start(appContext)
-            _statusMessage.value =
-                "Website filter is ON. A Guardian-filter-on notification stays visible; " +
-                    "you can turn it off anytime in Settings."
+            startFilterAndVerify()
+        }
+    }
+
+    /** Start the filter and report the REAL running state, not a hope. */
+    private fun startFilterAndVerify() {
+        viewModelScope.launch {
+            FilterVpnService.clearError()
+            val started = FilterVpnService.start(appContext)
+            // Give the service a moment to establish the tunnel.
+            repeat(10) {
+                if (FilterVpnService.isRunning) return@repeat
+                delay(300)
+            }
+            _statusMessage.value = when {
+                FilterVpnService.isRunning ->
+                    "Website filter is ON. A Guardian-filter-on notification stays visible."
+                !started || FilterVpnService.lastError.value != null ->
+                    FilterVpnService.lastError.value
+                        ?: "Website filter could not start. Try again in Settings."
+                else ->
+                    "Website filter is starting… If it stays off, tap " +
+                        "\"Grant VPN permission\" in Settings."
+            }
         }
     }
 
     fun setFilterVpnOff() {
         viewModelScope.launch {
+            if (!parentSettingsChangeAllowed()) return@launch
             repository.preferences.setFilterVpnEnabled(false)
             FilterVpnService.stop(appContext)
             _statusMessage.value = "Website filter is OFF."
@@ -1455,7 +1814,7 @@ class ChildViewModel @Inject constructor(
         _statusMessage.value = if (firebaseConfigured && isSignedIn) {
             "Sync started. Status and apps published."
         } else if (firebaseConfigured) {
-            "Sign in with your parent's account (Home) so live sync can start."
+            "Connect with your parent (parent email + pairing code) so live sync can start."
         } else {
             "Sync queued. Firebase is not configured, so events stay safely on this device."
         }

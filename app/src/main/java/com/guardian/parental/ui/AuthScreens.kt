@@ -1,26 +1,19 @@
 package com.guardian.parental.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Shield
@@ -39,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -48,66 +40,27 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guardian.core.designsystem.ErrorState
-import com.guardian.core.designsystem.GuardianColors
 import com.guardian.core.designsystem.GuardianLogo
 import com.guardian.core.designsystem.PremiumButton
 import com.guardian.core.designsystem.SecondaryButton
 import com.guardian.core.designsystem.SectionCard
-import com.guardian.core.security.BiometricHelper
 import com.guardian.parental.viewmodel.ParentViewModel
 
 @Composable
 private fun AuthHeader(subtitle: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        Box(
-            Modifier.size(118.dp).background(
-                Brush.linearGradient(
-                    listOf(
-                        GuardianBlue.copy(alpha = 0.22f),
-                        GuardianColors.Accent.copy(alpha = 0.22f),
-                        GuardianColors.SecondaryAccent.copy(alpha = 0.22f)
-                    )
-                ),
-                CircleShape
-            ),
-            contentAlignment = Alignment.Center
-        ) {
-            GuardianLogo(sizeDp = 88)
-        }
-        Spacer(Modifier.height(16.dp))
-        Text("GUARDIAN", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        GuardianLogo(sizeDp = 72)
+        Spacer(Modifier.height(12.dp))
+        Text("GUARDIAN", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text(
             subtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
-        Spacer(Modifier.height(10.dp))
-        GPill("PARENTAL SAFETY, WITH CONSENT", GuardianColors.Success)
-    }
-}
-
-@Composable
-private fun AuthTrustRow() {
-    SectionCard {
-        listOf(
-            "Everything is visible on the child device — nothing hidden",
-            "Sharing can be turned off by the child at any time",
-            "Passwords stored only as a salted PBKDF2 hash"
-        ).forEach { line ->
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Outlined.CheckCircle, contentDescription = null,
-                    tint = GuardianColors.Success, modifier = Modifier.size(19.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall)
-            }
-        }
     }
 }
 
@@ -118,23 +71,18 @@ fun LoginScreen(
     onRegister: () -> Unit,
     onForgot: () -> Unit
 ) {
-    val context = LocalContext.current
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
-    var localError by remember { mutableStateOf<String?>(null) }
     val authMessage by viewModel.authMessage.collectAsStateWithLifecycle()
-    val sessionEmail by viewModel.sessionEmail.collectAsStateWithLifecycle()
-    val biometricEnabled by viewModel.biometricEnabled.collectAsStateWithLifecycle()
 
     Column(
         Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Spacer(Modifier.height(20.dp))
-        AuthHeader("Welcome back, parent")
+        Spacer(Modifier.height(24.dp))
+        AuthHeader("Parent login")
         Spacer(Modifier.height(8.dp))
-        if (localError != null) ErrorState(localError!!)
         if (authMessage != null) {
             SectionCard { Text(authMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
@@ -175,40 +123,8 @@ fun LoginScreen(
             PremiumButton(
                 text = "Log in",
                 onClick = { viewModel.login(email, password, onLoggedIn) },
-                modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Outlined.Shield
+                modifier = Modifier.fillMaxWidth()
             )
-            if (biometricEnabled && !sessionEmail.isNullOrBlank()) {
-                Spacer(Modifier.height(10.dp))
-                SecondaryButton(
-                    text = "Log in with biometrics",
-                    onClick = {
-                        val activity = context as? FragmentActivity
-                        if (activity == null) {
-                            localError = "Biometric login is unavailable here."
-                        } else {
-                            BiometricHelper.authenticate(
-                                activity, "Guardian login", "Confirm it is you",
-                                onSuccess = onLoggedIn,
-                                onError = { localError = it }
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Outlined.Fingerprint, contentDescription = null,
-                        tint = GuardianBlue, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Fingerprint or face unlock is on for $sessionEmail",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-            }
         }
         TextButton(onClick = onForgot, modifier = Modifier.fillMaxWidth()) {
             Text("Forgot password?")
@@ -216,15 +132,53 @@ fun LoginScreen(
         TextButton(onClick = onRegister, modifier = Modifier.fillMaxWidth()) {
             Text("New to Guardian? Create account")
         }
-        AuthTrustRow()
-        Text(
-            viewModel.firebaseStatus,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
+    }
+}
+
+/**
+ * Blocking email-verification screen (parent mode). Real Firebase link
+ * by email — no OTP. Shown over everything until verified or signed out.
+ */
+@Composable
+fun EmailVerificationScreen(
+    viewModel: ParentViewModel,
+    email: String,
+    onVerified: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    val message by viewModel.emailVerificationMessage.collectAsStateWithLifecycle()
+    Column(
+        Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Spacer(Modifier.height(24.dp))
+        AuthHeader("Verify your email")
+        Spacer(Modifier.height(8.dp))
+        SectionCard {
+            Text(
+                message ?: "Verification link sent to $email. Open your " +
+                    "email, tap the link, then tap \"I verified\".",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(16.dp))
+            PremiumButton(
+                text = "I verified",
+                onClick = { viewModel.checkEmailVerified(onVerified) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton(
+                text = "Resend verification email",
+                onClick = { viewModel.resendVerificationEmail() },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        TextButton(
+            onClick = { viewModel.logout(onSignOut) },
             modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(12.dp))
+        ) {
+            Text("Sign out")
+        }
     }
 }
 
@@ -309,14 +263,7 @@ fun RegisterScreen(viewModel: ParentViewModel, onRegistered: () -> Unit, onBack:
                     icon = Icons.Outlined.Shield
                 )
             }
-            Text(
-                "Passwords are stored only as a salted PBKDF2 hash on this device" +
-                    if (viewModel.firebaseConfigured) " and in Firebase Authentication." else ".",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-            AuthTrustRow()
-            Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(12.dp))
         }
     }
 }

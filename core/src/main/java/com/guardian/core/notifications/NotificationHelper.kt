@@ -73,12 +73,12 @@ object NotificationHelper {
     }
 
     /**
-     * Full-screen intent notification: wakes the screen and opens Guardian
-     * for approval/incoming-call UI. Used only for parent requests that need
-     * the child to see/approve something (call, screenshot, photo, video,
-     * screen share). On Android 14+ the user may need to allow full-screen
-     * notifications for Guardian in Settings; otherwise it degrades to a
-     * high-priority heads-up notification.
+     * Full-screen intent notification: wakes the screen and opens Guardian.
+     * Approval requests are in-app only (inbox + badge) and must NOT use
+     * this. Kept only for incoming calls / dial requests and auto-approved
+     * capture/share that Android forces onto a visible consent screen.
+     * On Android 14+ the user may need to allow full-screen notifications
+     * for Guardian in Settings; otherwise it degrades to heads-up.
      */
     fun showFullScreenAlert(context: Context, title: String, body: String) {
         ensureChannels(context)

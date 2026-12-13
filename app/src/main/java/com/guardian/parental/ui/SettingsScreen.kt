@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -89,6 +90,19 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
     var showUnlink by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var localMessage by remember { mutableStateOf<String?>(null) }
+    // v1.4.0 Part D state.
+    val lockPinSet by viewModel.parentLockPinSet.collectAsStateWithLifecycle()
+    val lockTimeout by viewModel.parentLockTimeoutMinutes.collectAsStateWithLifecycle()
+    val lockBiometric by viewModel.parentLockBiometric.collectAsStateWithLifecycle()
+    val retentionDays by viewModel.dataRetentionDays.collectAsStateWithLifecycle()
+    val cleanupReport by viewModel.lastCleanupReport.collectAsStateWithLifecycle()
+    val updateInfo by viewModel.updateInfo.collectAsStateWithLifecycle()
+    val updateChecking by viewModel.updateChecking.collectAsStateWithLifecycle()
+    val updateMessage by viewModel.updateMessage.collectAsStateWithLifecycle()
+    val updateAvailable by viewModel.updateAvailable.collectAsStateWithLifecycle()
+    var currentPinDraft by remember { mutableStateOf("") }
+    var newPinDraft by remember { mutableStateOf("") }
+    var confirmPinDraft by remember { mutableStateOf("") }
 
     val paired = devices.filter { it.paired && !it.revoked }
     val active = paired.firstOrNull { it.deviceId == activeId } ?: paired.firstOrNull()
@@ -287,6 +301,42 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
                 checked = cloudSync,
                 onCheckedChange = { viewModel.setCloudSync(it) }
             )
+            Spacer(Modifier.height(8.dp))
+            Text("Auto-delete old data", fontWeight = FontWeight.SemiBold)
+            Text(
+                "Location history, Folder files (screenshots/photos/videos/" +
+                    "voice/gallery) and alerts older than this are deleted " +
+                    "automatically on both phones. Messages are never " +
+                    "auto-deleted, but very old voice-message audio (a " +
+                    "Folder file) can expire.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(7 to "7 days", 30 to "30 days", 90 to "90 days", -1 to "Never")
+                    .forEach { (days, label) ->
+                        FilterChip(
+                            selected = retentionDays == days,
+                            onClick = { viewModel.setDataRetention(days) },
+                            label = { Text(label) }
+                        )
+                    }
+            }
+            if (cleanupReport != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    cleanupReport!!,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            SecondaryButton(
+                text = "Run cleanup now",
+                onClick = { viewModel.runCleanupNow() },
+                modifier = Modifier.fillMaxWidth()
+            )
             SettingsLink("Location & safe zones") { navigate(Routes.LOCATION) }
             SettingsLink("Screen sharing") { navigate(Routes.SCREEN_SHARE) }
             SettingsLink("Child gallery") { navigate(Routes.GALLERY) }
@@ -325,6 +375,126 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
                     }
                 }
             )
+            Spacer(Modifier.height(8.dp))
+            Text("App-lock PIN", fontWeight = FontWeight.SemiBold)
+            Text(
+                if (lockPinSet == true) {
+                    "On — Guardian Parent asks for this PIN when the app " +
+                        "opens and after the background time below. This " +
+                        "PIN is separate from the vault PIN and from the " +
+                        "child disconnect code."
+                } else {
+                    "Off — set a PIN so Guardian Parent locks when the " +
+                        "app opens. Separate from the vault PIN and the " +
+                        "child disconnect code. Child mode is unaffected."
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(8.dp))
+            if (lockPinSet == true) {
+                OutlinedTextField(
+                    value = currentPinDraft,
+                    onValueChange = {
+                        currentPinDraft = it.filter { c -> c.isDigit() }.take(8)
+                    },
+                    label = { Text("Current PIN") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword
+                    ),
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            OutlinedTextField(
+                value = newPinDraft,
+                onValueChange = {
+                    newPinDraft = it.filter { c -> c.isDigit() }.take(8)
+                },
+                label = {
+                    Text(if (lockPinSet == true) "New PIN (4-8 digits)"
+                    else "PIN (4-8 digits)")
+                },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.NumberPassword
+                ),
+                modifier = Modifier.fillMaxWidth(), singleLine = true
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = confirmPinDraft,
+                onValueChange = {
+                    confirmPinDraft = it.filter { c -> c.isDigit() }.take(8)
+                },
+                label = { Text("Confirm PIN") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.NumberPassword
+                ),
+                modifier = Modifier.fillMaxWidth(), singleLine = true
+            )
+            Spacer(Modifier.height(8.dp))
+            PremiumButton(
+                text = if (lockPinSet == true) "Change app-lock PIN"
+                else "Set app-lock PIN",
+                onClick = {
+                    if (newPinDraft != confirmPinDraft) {
+                        localMessage = "PINs do not match. Try again."
+                    } else {
+                        viewModel.setParentLockPin(
+                            currentPinDraft, newPinDraft
+                        ) { _, text ->
+                            localMessage = text
+                            currentPinDraft = ""
+                            newPinDraft = ""
+                            confirmPinDraft = ""
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (lockPinSet == true) {
+                Spacer(Modifier.height(8.dp))
+                SecondaryButton(
+                    text = "Remove app-lock PIN (needs current PIN above)",
+                    onClick = {
+                        viewModel.setParentLockPin(currentPinDraft, null) { _, text ->
+                            localMessage = text
+                            currentPinDraft = ""
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
+                Text("Re-lock after background", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        0 to "Immediately", 1 to "1 min", 2 to "2 min",
+                        5 to "5 min", 15 to "15 min", -1 to "Never"
+                    ).forEach { (minutes, label) ->
+                        FilterChip(
+                            selected = lockTimeout == minutes,
+                            onClick = { viewModel.setParentLockTimeout(minutes) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                SettingToggleRow(
+                    title = "Biometric unlock",
+                    subtitle = "Fingerprint/face can unlock instead of the PIN",
+                    checked = lockBiometric,
+                    onCheckedChange = { viewModel.setParentLockBiometric(it) }
+                )
+                Text(
+                    "Forgot the PIN? On the lock screen, tap Forgot PIN " +
+                        "and enter your account password to set a new one.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             SettingsLink("Personal vault (PIN & files)") { navigate(Routes.VAULT) }
             Text(
                 "Active session: ${sessionEmail ?: "none"} on this device. " +
@@ -372,11 +542,46 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
                 Column {
                     Text("About Guardian", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Guardian Parent version 1.3.0 • Parental safety, with consent.",
+                        "Guardian Parent version ${viewModel.appVersionName} • " +
+                            "Parental safety, with consent.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+            }
+        }
+
+        SettingsSection("Updates", Icons.Outlined.Info) {
+            Text(
+                "Guardian ${viewModel.appVersionName} installed" +
+                    (updateInfo?.let { " • latest release ${it.tag}" } ?: "") +
+                    ". Updates come from the official GitHub releases; " +
+                    "installing Guardian.apk over this app keeps your " +
+                    "data and pairing.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (updateMessage != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    updateMessage!!,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton(
+                text = if (updateChecking) "Checking…" else "Check update",
+                onClick = { viewModel.checkForUpdate(manual = true) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (updateAvailable) {
+                Spacer(Modifier.height(8.dp))
+                PremiumButton(
+                    text = "Download Guardian ${updateInfo?.tag ?: ""}",
+                    onClick = { openUpdateDownload(context, viewModel) },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 

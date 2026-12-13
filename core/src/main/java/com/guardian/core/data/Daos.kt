@@ -56,7 +56,7 @@ interface LocationDao {
     suspend fun countByRemoteId(remoteId: String): Int
 
     @Query("DELETE FROM location_records WHERE recordedAtMillis < :cutoffMillis")
-    suspend fun deleteOlderThan(cutoffMillis: Long)
+    suspend fun deleteOlderThan(cutoffMillis: Long): Int
 }
 
 @Dao
@@ -111,6 +111,9 @@ interface AlertDao {
 
     @Query("SELECT COUNT(*) FROM safety_alerts WHERE remoteId = :remoteId AND remoteId != ''")
     suspend fun countByRemoteId(remoteId: String): Int
+
+    @Query("DELETE FROM safety_alerts WHERE createdAtMillis < :cutoffMillis")
+    suspend fun deleteOlderThan(cutoffMillis: Long): Int
 }
 
 @Dao

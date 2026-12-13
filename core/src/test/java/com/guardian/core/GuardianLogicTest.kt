@@ -7,6 +7,7 @@ import com.guardian.core.pairing.PairingManager
 import com.guardian.core.security.PasswordHasher
 import com.guardian.core.security.PinManager
 import com.guardian.core.security.VaultCrypto
+import com.guardian.core.update.UpdateChecker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -85,6 +86,35 @@ class GuardianLogicTest {
         assertFalse(AccessControl.canParentAccess("parent-1", device.copy(paired = false)))
         assertTrue(AccessControl.canChildReport("device-1", device))
         assertFalse(AccessControl.canChildReport("device-2", device))
+    }
+
+    @Test
+    fun updateVersionComparison() {
+        assertTrue(UpdateChecker.isNewer("v1.4.0", "1.3.0"))
+        assertTrue(UpdateChecker.isNewer("1.4.1", "1.4.0"))
+        assertTrue(UpdateChecker.isNewer("2.0", "1.9.9"))
+        assertFalse(UpdateChecker.isNewer("v1.4.0", "1.4.0"))
+        assertFalse(UpdateChecker.isNewer("v1.3.9", "1.4.0"))
+        assertFalse(UpdateChecker.isNewer("", "1.4.0"))
+    }
+
+    @Test
+    fun updateReleaseParsingPicksSignedApk() {
+        val json = """
+            {"tag_name":"v1.5.0",
+             "html_url":"https://github.com/mdkhalilgsm1978-code/guardian/releases/tag/v1.5.0",
+             "assets":[
+               {"name":"Guardian-debug.apk",
+                "browser_download_url":"https://example.com/Guardian-debug.apk"},
+               {"name":"Guardian.apk",
+                "browser_download_url":"https://example.com/Guardian.apk"}
+             ]}
+        """.trimIndent()
+        val info = UpdateChecker.parseLatestRelease(json)
+        assertEquals("v1.5.0", info?.tag)
+        assertEquals("1.5.0", info?.version)
+        assertEquals("https://example.com/Guardian.apk", info?.apkUrl)
+        assertEquals(null, UpdateChecker.parseLatestRelease("{}"))
     }
 
     @Test

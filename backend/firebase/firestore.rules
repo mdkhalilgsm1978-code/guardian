@@ -1,10 +1,36 @@
 rules_version = '2';
 
-// Guardian Firestore security rules (v1.3.0).
-// Principle: both apps sign in with the SAME parent account, so a signed-in
-// user can only access documents they own (ownerUid == request.auth.uid).
-// IMPORTANT: after updating this file, republish it in the Firebase console
-// (Firestore Database > Rules > Publish) or deploy with the Firebase CLI.
+// Guardian Firestore security rules (v1.4.0).
+//
+// Identity model:
+// - Parent phone: signed in with the parent email/password account.
+// - Child phone: signed in ANONYMOUSLY (no parent password on the child
+//   phone). Pairing links the child's anonymous uid to the parent via
+//   device_links/{childUid} {ownerUid, deviceId, parentEmail, active}.
+// - Every family document carries ownerUid = parent uid. The parent can
+//   access their own documents; a linked child (isLinkedOwner) can access
+//   documents belonging to the parent they are linked to, while the link
+//   is active. Revoking = device_links.active = false, which cuts the
+//   child off immediately.
+//
+// Pairing:
+// - Parent writes pairing_codes/{code} {ownerUid, parentEmail,
+//   expiresAtMillis, used}. Any signed-in user may READ a code document
+//   (the child must validate it before being linked; the 6-digit code +
+//   parent email + 10-minute expiry + single use are the secret).
+// - Child writes pairing_requests/{childUid}; the parent app validates
+//   the code again and auto-approves by writing device_links +
+//   device_pairs/{deviceId} and marking the code used.
+//
+// v1.4.0 Part D needs no new collections: the setup checklist rides in
+// device_status/{deviceId}.checklist, retention in
+// safety_rules/remote_config.retentionDays. The one rules change is
+// file_transfers delete -> canAccess (child-side auto-delete).
+//
+// IMPORTANT: after updating this file, republish it in the Firebase
+// console (Firestore Database > Rules > Publish) or deploy with the
+// Firebase CLI, AND enable Anonymous sign-in (Authentication > Sign-in
+// method > Anonymous). Pairing will not work until both are done.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -17,144 +43,220 @@ service cloud.firestore {
       return signedIn() && data.ownerUid == request.auth.uid;
     }
 
+    // True when the caller is a child device actively linked to ownerUid.
+    function isLinkedOwner(ownerUid) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/device_links/$(request.auth.uid))
+        && get(/databases/$(database)/documents/device_links/$(request.auth.uid)).data.ownerUid == ownerUid
+        && get(/databases/$(database)/documents/device_links/$(request.auth.uid)).data.active == true;
+    }
+
+    // Parent owner, or a child linked to that parent.
+    function canAccess(data) {
+      return isOwner(data) || isLinkedOwner(data.ownerUid);
+    }
+
+    // Updates may never move a document to a different family.
+    function keepsOwner() {
+      return request.resource.data.ownerUid == resource.data.ownerUid;
+    }
+
     // User profiles: only the user themselves.
     match /users/{userId} {
       allow read, write: if signedIn() && request.auth.uid == userId;
     }
 
-    // Pairing records.
-    match /device_pairs/{deviceId} {
-      allow read: if isOwner(resource.data);
+    // ---- Pairing ----
+
+    match /pairing_codes/{code} {
+      // Child validates the code before any link exists.
+      allow read: if signedIn();
       allow create: if isOwner(request.resource.data);
-      allow update: if isOwner(resource.data)
-        && request.resource.data.ownerUid == resource.data.ownerUid;
+      // Only the parent marks a code used / regenerates / deletes it.
+      allow update: if isOwner(resource.data) && keepsOwner();
       allow delete: if isOwner(resource.data);
     }
 
-    // Device-scoped collections: owner-only (both apps share the parent
-    // account; the child app only writes after pairing approval on-device).
-    match /devices/{deviceId} {
-      allow read, write: if isOwner(resource.data);
+    match /pairing_requests/{childUid} {
+      allow read: if signedIn()
+        && (request.auth.uid == childUid || isOwner(resource.data));
+      allow create: if signedIn()
+        && request.auth.uid == childUid
+        && request.resource.data.childUid == request.auth.uid;
+      // Parent approves (status), child may cancel its own request.
+      allow update: if signedIn()
+        && (request.auth.uid == childUid || isOwner(resource.data))
+        && keepsOwner();
+      allow delete: if signedIn()
+        && (request.auth.uid == childUid || isOwner(resource.data));
+    }
+
+    match /device_links/{childUid} {
+      allow read: if signedIn()
+        && (request.auth.uid == childUid || isOwner(resource.data));
+      // Only the parent creates/revokes links.
       allow create: if isOwner(request.resource.data);
+      allow update: if isOwner(resource.data) && keepsOwner();
+      allow delete: if isOwner(resource.data);
+    }
+
+    // Pairing records, doc id = child's stable deviceId.
+    match /device_pairs/{deviceId} {
+      allow read: if canAccess(resource.data);
+      allow create: if isOwner(request.resource.data);
+      allow update: if isOwner(resource.data) && keepsOwner();
+      allow delete: if isOwner(resource.data);
+    }
+
+    // ---- Family data: parent owner or linked child ----
+
+    match /devices/{deviceId} {
+      allow read: if canAccess(resource.data);
+      allow create: if canAccess(request.resource.data);
+      allow update: if canAccess(resource.data) && keepsOwner();
+      allow delete: if isOwner(resource.data);
     }
 
     match /device_status/{deviceId} {
-      allow read, write: if isOwner(resource.data);
-      allow create: if isOwner(request.resource.data);
+      allow read: if canAccess(resource.data);
+      allow create: if canAccess(request.resource.data);
+      allow update: if canAccess(resource.data) && keepsOwner();
+      allow delete: if isOwner(resource.data);
     }
 
     match /location_shares/{docId} {
-      allow read: if isOwner(resource.data);
-      allow create: if isOwner(request.resource.data);
-      allow update, delete: if isOwner(resource.data);
+      allow read: if canAccess(resource.data);
+      allow create: if canAccess(request.resource.data);
+      allow update: if canAccess(resource.data) && keepsOwner();
+      allow delete: if canAccess(resource.data);
     }
 
     match /screen_time/{docId} {
-      allow read: if isOwner(resource.data);
-      allow create, update: if isOwner(request.resource.data);
+      allow read: if canAccess(resource.data);
+      allow create: if canAccess(request.resource.data);
+      allow update: if canAccess(resource.data) && keepsOwner();
       allow delete: if isOwner(resource.data);
     }
 
     match /app_usage/{docId} {
-      allow read: if isOwner(resource.data);
-      allow create, update: if isOwner(request.resource.data);
+      allow read: if canAccess(resource.data);
+      allow create: if canAccess(request.resource.data);
+      allow update: if canAccess(resource.data) && keepsOwner();
       allow delete: if isOwner(resource.data);
     }
 
     match /synced_apps/{docId} {
-      allow read: if isOwner(resource.data);
-      allow create, update: if isOwner(request.resource.data);
+      allow read: if canAccess(resource.data);
+      allow create: if canAccess(request.resource.data);
+      allow update: if canAccess(resource.data) && keepsOwner();
       allow delete: if isOwner(resource.data);
     }
 
     // Gallery metadata/thumbnails. Originals move via chunked Firestore
     // file_transfers (below) only for items the parent explicitly requests.
     match /gallery_items/{docId} {
-      allow read: if isOwner(resource.data);
-      allow create, update: if isOwner(request.resource.data);
+      allow read: if canAccess(resource.data);
+      allow create: if canAccess(request.resource.data);
+      allow update: if canAccess(resource.data) && keepsOwner();
       allow delete: if isOwner(resource.data);
     }
 
     match /guardian_messages/{docId} {
-      allow read: if isOwner(resource.data);
-      allow create: if isOwner(request.resource.data)
+      allow read: if canAccess(resource.data);
+      allow create: if canAccess(request.resource.data)
         && request.resource.data.body is string
         && request.resource.data.body.size() <= 2000;
-      allow update, delete: if isOwner(resource.data);
+      allow update: if canAccess(resource.data) && keepsOwner();
+      allow delete: if isOwner(resource.data);
     }
 
     match /notifications/{docId} {
-      allow read, update, delete: if isOwner(resource.data);
-      allow create: if isOwner(request.resource.data);
+      allow read: if canAccess(resource.data);
+      allow create: if canAccess(request.resource.data);
+      allow update: if canAccess(resource.data) && keepsOwner();
+      allow delete: if isOwner(resource.data);
     }
 
-    // Safety rules + app config (v1.3.0: synced live between parent and
-    // child; doc id = ruleKey, fields ruleKey/title/description/enabled/
-    // value/updatedAtMillis/ownerUid). Owner-only, like everything else.
-    // Alerts ride in /notifications above — no new collections in v1.3.0.
-    // NOTE: republish these rules in the Firebase console after updating.
+    // Safety rules + parent-controlled config. Doc id = ruleKey.
+    // Includes safety_rules/remote_config (type=remote_config): the
+    // parent-only child settings plus the disconnect-code HASH (never
+    // the plain code) that the child validates locally. Only the parent
+    // writes config; the one child-writable rule is reward_redeem.
     match /safety_rules/{docId} {
-      allow read: if isOwner(resource.data);
-      allow create: if isOwner(request.resource.data);
-      allow update: if isOwner(resource.data)
-        && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow read: if canAccess(resource.data);
+      allow create: if isOwner(request.resource.data)
+        || (docId == 'reward_redeem' && canAccess(request.resource.data));
+      allow update: if (isOwner(resource.data)
+          || (docId == 'reward_redeem' && canAccess(resource.data)))
+        && keepsOwner();
       allow delete: if isOwner(resource.data);
     }
 
     match /remote_commands/{docId} {
-      allow read: if isOwner(resource.data);
-      allow create: if isOwner(request.resource.data)
+      allow read: if canAccess(resource.data);
+      // Parent sends commands; child may create its own Pending requests
+      // (e.g. more screen time). Child reports results via update.
+      allow create: if canAccess(request.resource.data)
         && request.resource.data.status == 'Pending';
-      allow update: if isOwner(resource.data);
+      allow update: if canAccess(resource.data) && keepsOwner();
       allow delete: if isOwner(resource.data);
     }
 
     match /sharing_sessions/{docId} {
-      allow read: if isOwner(resource.data);
-      allow create, update: if isOwner(request.resource.data);
+      allow read: if canAccess(resource.data);
+      allow create: if canAccess(request.resource.data);
+      allow update: if canAccess(resource.data) && keepsOwner();
       allow delete: if isOwner(resource.data);
     }
 
     // WebRTC call signaling (offer/answer + ICE candidates).
     match /calls/{callId} {
-      allow read: if isOwner(resource.data);
-      allow create: if isOwner(request.resource.data);
-      allow update: if isOwner(resource.data);
+      allow read: if canAccess(resource.data);
+      allow create: if canAccess(request.resource.data);
+      allow update: if canAccess(resource.data) && keepsOwner();
       allow delete: if isOwner(resource.data);
 
       match /callerCandidates/{candidateId} {
-        allow read: if signedIn();
-        allow create: if isOwner(request.resource.data);
-        allow update, delete: if isOwner(resource.data);
+        allow read: if canAccess(resource.data);
+        allow create: if canAccess(request.resource.data);
+        allow update: if canAccess(resource.data) && keepsOwner();
+        allow delete: if isOwner(resource.data);
       }
 
       match /calleeCandidates/{candidateId} {
-        allow read: if signedIn();
-        allow create: if isOwner(request.resource.data);
-        allow update, delete: if isOwner(resource.data);
+        allow read: if canAccess(resource.data);
+        allow create: if canAccess(request.resource.data);
+        allow update: if canAccess(resource.data) && keepsOwner();
+        allow delete: if isOwner(resource.data);
       }
     }
 
     // Chunked file transfer (voice/screenshot/photo/video/gallery) through
     // Firestore — Firebase Storage is NOT required (it needs Blaze billing).
-    // Metadata doc carries ownerUid; chunks check the parent doc's owner.
+    // Metadata doc carries ownerUid; chunks check the parent doc's owner
+    // (parent themselves, or a child linked to that parent).
     match /file_transfers/{fileId} {
-      allow read, delete: if isOwner(resource.data);
-      allow create: if isOwner(request.resource.data);
-      allow update: if isOwner(resource.data)
-        && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow read: if canAccess(resource.data);
+      allow create: if canAccess(request.resource.data);
+      allow update: if canAccess(resource.data) && keepsOwner();
+      // canAccess (not owner-only): auto-delete retention runs on BOTH
+      // phones, so a linked child must be able to delete old transfers.
+      allow delete: if canAccess(resource.data);
 
       match /chunks/{chunkId} {
         allow read, write: if signedIn()
-          && get(/databases/$(database)/documents/file_transfers/$(fileId)).data.ownerUid
-             == request.auth.uid;
+          && (get(/databases/$(database)/documents/file_transfers/$(fileId)).data.ownerUid
+                == request.auth.uid
+              || isLinkedOwner(
+                get(/databases/$(database)/documents/file_transfers/$(fileId)).data.ownerUid));
       }
     }
 
     match /pending_sync_events/{docId} {
-      allow read, delete: if isOwner(resource.data);
-      allow create: if isOwner(request.resource.data);
+      allow read: if canAccess(resource.data);
+      allow create: if canAccess(request.resource.data);
       allow update: if false;
+      allow delete: if canAccess(resource.data);
     }
 
     // Deny everything else by default.
