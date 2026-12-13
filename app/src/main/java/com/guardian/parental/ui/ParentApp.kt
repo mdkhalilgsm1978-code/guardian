@@ -344,7 +344,7 @@ fun ParentApp(viewModel: ParentViewModel) {
                 GalleryScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
             }
             composable(Routes.SCREEN_SHARE) {
-                ScreenShareScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                ScreenShareScreen(viewModel = viewModel, onBack = { navController.popBackStack() }, onOpenFolder = { navController.navigate(Routes.FOLDER) })
             }
             composable(Routes.CALL) {
                 CallScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
