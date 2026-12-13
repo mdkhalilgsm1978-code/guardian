@@ -206,7 +206,7 @@ fun FilesScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
+fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit, onOpenFolder: () -> Unit = {}) {
     val frame by viewModel.sharingFrame.collectAsStateWithLifecycle()
     val toggles by viewModel.remoteToggles.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
