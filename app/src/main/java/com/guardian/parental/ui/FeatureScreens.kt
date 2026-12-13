@@ -237,7 +237,7 @@ fun PairDeviceScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
-                }
+                } else Unit
             }
             SectionCard {
                 Text("3. Child settings (parent-controlled)", fontWeight = FontWeight.SemiBold)
