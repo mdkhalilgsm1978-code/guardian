@@ -1388,7 +1388,7 @@ class ChildViewModel @Inject constructor(
             repository.preferences.setFilterVpnEnabled(true)
             FilterVpnService.start(appContext)
             _statusMessage.value =
-                "Website filter is ON. A "Guardian filter on" notification stays visible; " +
+                "Website filter is ON. A Guardian-filter-on notification stays visible; " +
                     "you can turn it off anytime in Settings."
         }
     }
