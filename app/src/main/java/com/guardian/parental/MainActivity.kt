@@ -4,15 +4,27 @@ import android.app.Application
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.SupervisorAccount
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -21,17 +33,22 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guardian.core.data.GuardianPreferences
+import com.guardian.core.designsystem.GuardianColors
 import com.guardian.core.designsystem.GuardianLogo
 import com.guardian.core.designsystem.GuardianTheme
 import com.guardian.core.designsystem.PremiumButton
 import com.guardian.core.designsystem.SecondaryButton
 import com.guardian.core.designsystem.SectionCard
+import com.guardian.core.designsystem.StatusPill
 import com.guardian.core.notifications.NotificationHelper
 import com.guardian.core.sync.SyncScheduler
 import com.guardian.core.ui.SplashScreen
@@ -74,8 +91,13 @@ class MainActivity : FragmentActivity() {
         }
         setContent {
             val appMode by preferences.appMode.collectAsState(initial = "LOADING")
-            val darkMode by preferences.darkMode.collectAsStateWithLifecycle(initialValue = true)
-            GuardianTheme(darkTheme = darkMode) {
+            val themeMode by preferences.themeMode.collectAsStateWithLifecycle(initialValue = "system")
+            val darkTheme = when (themeMode) {
+                "dark" -> true
+                "light" -> false
+                else -> isSystemInDarkTheme()
+            }
+            GuardianTheme(darkTheme = darkTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -108,30 +130,75 @@ class MainActivity : FragmentActivity() {
 @Composable
 fun ModeChooserScreen(onChoose: (String) -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        GuardianLogo(sizeDp = 96)
-        Spacer(Modifier.height(16.dp))
-        Text("GUARDIAN", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "One app for the whole family. Install Guardian on both phones, " +
-                "then choose the mode for this phone. Nothing is hidden — " +
-                "sharing is always visible and can be turned off.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(24.dp))
+        // Navy gradient hero
+        Box(
+            Modifier.fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(GuardianColors.DarkCardElevated, GuardianColors.DarkNavy)
+                    ),
+                    RoundedCornerShape(24.dp)
+                )
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                GuardianLogo(sizeDp = 96)
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "GUARDIAN",
+                    color = Color.White,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "One app for the whole family. Install Guardian on both phones, " +
+                        "then choose the mode for this phone. Nothing is hidden — " +
+                        "sharing is always visible and can be turned off.",
+                    color = GuardianColors.SecondaryText,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(14.dp))
+                StatusPill(text = "Visible & consent-based", color = GuardianColors.SecondaryBlue, showDot = true)
+            }
+        }
+        Spacer(Modifier.height(20.dp))
         SectionCard {
-            Text("This is the parent's phone", fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "See shared location, screen time, messages and alerts, and send " +
-                    "visible requests (flashlight, screenshot, photo, open app…).",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(48.dp)
+                        .background(GuardianColors.Primary.copy(alpha = 0.12f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.SupervisorAccount,
+                        contentDescription = null,
+                        tint = GuardianColors.Primary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "This is the parent's phone",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "See shared location, screen time, messages and alerts, and send " +
+                            "visible requests (flashlight, screenshot, photo, open app…).",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
             PremiumButton(
                 text = "I am a Parent",
                 onClick = { onChoose("PARENT") },
@@ -141,14 +208,35 @@ fun ModeChooserScreen(onChoose: (String) -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         SectionCard {
-            Text("This is the child's phone", fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Connect to your parent, see exactly what is shared, approve " +
-                    "requests, and stop sharing anytime.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(48.dp)
+                        .background(GuardianColors.SecondaryBlue.copy(alpha = 0.12f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.ChildCare,
+                        contentDescription = null,
+                        tint = GuardianColors.SecondaryBlue,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "This is the child's phone",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "Connect to your parent, see exactly what is shared, approve " +
+                            "requests, and stop sharing anytime.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
             SecondaryButton(
                 text = "I am a Child",
                 onClick = { onChoose("CHILD") },

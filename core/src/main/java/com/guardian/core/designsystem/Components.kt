@@ -1,6 +1,8 @@
 package com.guardian.core.designsystem
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,10 +20,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -35,6 +39,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -42,61 +47,67 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.guardian.core.logic.Format
 
 enum class DeviceConnectionStatus { ONLINE, OFFLINE, SYNCING, PERMISSION_REQUIRED }
 
+/** Premium card chrome: surface fill, 1dp border, subtle shadow, 20dp corners. */
 @Composable
-fun GuardianLogo(modifier: Modifier = Modifier, sizeDp: Int = 72) {
-    Canvas(modifier = modifier.size(sizeDp.dp).semantics { contentDescription = "Guardian shield logo" }) {
-        val w = size.width
-        val h = size.height
-        val shield = Path().apply {
-            moveTo(w * 0.5f, h * 0.04f)
-            lineTo(w * 0.86f, h * 0.16f)
-            lineTo(w * 0.86f, h * 0.48f)
-            cubicTo(w * 0.86f, h * 0.74f, w * 0.70f, h * 0.88f, w * 0.5f, h * 0.97f)
-            cubicTo(w * 0.30f, h * 0.88f, w * 0.14f, h * 0.74f, w * 0.14f, h * 0.48f)
-            lineTo(w * 0.14f, h * 0.16f)
-            close()
-        }
-        drawPath(
-            path = shield,
-            brush = Brush.linearGradient(
-                colors = listOf(GuardianColors.Accent, Color(0xFF3D8BFF), GuardianColors.SecondaryAccent),
-                start = Offset(0f, 0f),
-                end = Offset(w, h)
-            )
-        )
-        val check = Path().apply {
-            moveTo(w * 0.34f, h * 0.50f)
-            lineTo(w * 0.46f, h * 0.62f)
-            lineTo(w * 0.67f, h * 0.38f)
-        }
-        drawPath(
-            path = check,
-            color = Color.White,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = w * 0.07f,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                join = androidx.compose.ui.graphics.StrokeJoin.Round
-            )
-        )
+private fun guardianCardColors() = CardDefaults.cardColors(
+    containerColor = MaterialTheme.colorScheme.surface,
+    contentColor = MaterialTheme.colorScheme.onSurface
+)
+
+@Composable
+private fun guardianCardBorder() = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+
+@Composable
+private fun guardianCardElevation() = CardDefaults.cardElevation(
+    defaultElevation = 1.dp,
+    pressedElevation = 2.dp
+)
+
+@Composable
+private fun IconBadge(icon: ImageVector, contentDescription: String?, tint: Color = GuardianColors.Primary) {
+    Box(
+        Modifier.size(48.dp).background(tint.copy(alpha = 0.12f), RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(24.dp))
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GuardianLogo(modifier: Modifier = Modifier, sizeDp: Int = 72) {
+    Image(
+        painter = painterResource(com.guardian.core.R.drawable.guardian_logo),
+        contentDescription = "Guardian logo",
+        contentScale = ContentScale.Crop,
+        modifier = modifier.size(sizeDp.dp)
+            .clip(RoundedCornerShape((sizeDp / 4).dp))
+            .semantics { contentDescription = "Guardian logo" }
+    )
+}
+
 @Composable
 fun GuardianTopBar(
     title: String,
@@ -104,7 +115,7 @@ fun GuardianTopBar(
     actions: @Composable () -> Unit = {}
 ) {
     TopAppBar(
-        title = { Text(title, fontWeight = FontWeight.SemiBold) },
+        title = { Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge) },
         navigationIcon = {
             if (onBack != null) {
                 IconButton(onClick = onBack) {
@@ -115,7 +126,9 @@ fun GuardianTopBar(
         actions = { actions() },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.background,
-            titleContentColor = MaterialTheme.colorScheme.onBackground
+            titleContentColor = MaterialTheme.colorScheme.onBackground,
+            navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+            actionIconContentColor = MaterialTheme.colorScheme.onBackground
         )
     )
 }
@@ -132,8 +145,14 @@ fun PremiumButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(52.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = GuardianColors.Accent)
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = GuardianColors.Primary,
+            contentColor = Color.White,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 4.dp)
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -149,7 +168,12 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(52.dp),
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, GuardianColors.Primary.copy(alpha = if (enabled) 0.55f else 0.25f)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = GuardianColors.Primary
+        )
     ) { Text(text, fontWeight = FontWeight.SemiBold) }
 }
 
@@ -162,9 +186,79 @@ fun SectionCard(
     Card(
         modifier = modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        colors = guardianCardColors(),
+        border = guardianCardBorder(),
+        elevation = guardianCardElevation()
     ) {
-        Column(Modifier.padding(16.dp)) { content() }
+        Column(Modifier.padding(18.dp)) { content() }
+    }
+}
+
+/** Small rounded status label, e.g. StatusPill("Online", GuardianColors.Success). */
+@Composable
+fun StatusPill(
+    text: String,
+    color: Color = GuardianColors.Primary,
+    modifier: Modifier = Modifier,
+    showDot: Boolean = false
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .background(color.copy(alpha = 0.13f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .semantics { contentDescription = text }
+    ) {
+        if (showDot) {
+            Box(Modifier.size(8.dp).background(color, CircleShape))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text,
+            color = color,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+/** Pill for remote-command status: Pending/Sent/Processing orange, Completed green, Failed red. */
+@Composable
+fun CommandStatusPill(status: String, modifier: Modifier = Modifier) {
+    val label = status.trim().ifBlank { "Pending" }
+    val color = when (label.lowercase()) {
+        "pending", "sent", "processing", "queued", "in progress", "waiting" -> GuardianColors.Warning
+        "completed", "complete", "done", "success", "succeeded", "delivered" -> GuardianColors.Success
+        "failed", "failure", "error", "declined", "rejected", "cancelled", "canceled" -> GuardianColors.Danger
+        else -> GuardianColors.Primary
+    }
+    StatusPill(text = label, color = color, modifier = modifier, showDot = true)
+}
+
+/** Section title row with an optional trailing action ("See all"). */
+@Composable
+fun SectionHeader(
+    title: String,
+    actionText: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f)
+        )
+        if (actionText != null && onAction != null) {
+            TextButton(onClick = onAction) {
+                Text(actionText, color = GuardianColors.Primary, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
@@ -176,16 +270,174 @@ fun ConnectionIndicator(status: DeviceConnectionStatus) {
         DeviceConnectionStatus.SYNCING -> GuardianColors.Warning to "SYNCING"
         DeviceConnectionStatus.PERMISSION_REQUIRED -> GuardianColors.Warning to "PERMISSION REQUIRED"
     }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .background(color.copy(alpha = 0.15f), RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-            .semantics { contentDescription = "Connection status $label" }
+    StatusPill(text = label, color = color, showDot = true)
+}
+
+/** Circular gradient avatar showing the first letter of [name]. */
+@Composable
+fun AvatarInitial(name: String, sizeDp: Int = 48, modifier: Modifier = Modifier) {
+    val initial = name.trim().firstOrNull()?.uppercase() ?: "?"
+    Box(
+        modifier = modifier
+            .size(sizeDp.dp)
+            .background(
+                Brush.linearGradient(listOf(GuardianColors.SecondaryBlue, GuardianColors.Primary)),
+                CircleShape
+            )
+            .semantics { contentDescription = name },
+        contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.size(8.dp).background(color, CircleShape))
-        Spacer(Modifier.width(6.dp))
-        Text(label, color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        Text(
+            initial,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = (sizeDp / 2.2f).sp
+        )
+    }
+}
+
+/**
+ * Tappable premium card for a quick control (flashlight, screenshot, …).
+ * [status] is shown as a pill; common values (On/Off/Enabled/Pending…)
+ * are coloured automatically.
+ */
+@Composable
+fun QuickControlCard(
+    title: String,
+    desc: String,
+    status: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val statusColor = when (status.trim().lowercase()) {
+        "on", "enabled", "active", "online", "completed", "granted", "allowed" -> GuardianColors.Success
+        "off", "disabled", "offline", "blocked", "not granted" -> GuardianColors.Slate
+        "pending", "sent", "processing", "waiting" -> GuardianColors.Warning
+        "failed", "error" -> GuardianColors.Danger
+        else -> GuardianColors.Primary
+    }
+    Card(
+        modifier = modifier.fillMaxWidth().clickable { onClick() },
+        shape = RoundedCornerShape(20.dp),
+        colors = guardianCardColors(),
+        border = guardianCardBorder(),
+        elevation = guardianCardElevation()
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(icon, contentDescription = title)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                if (desc.isNotBlank()) {
+                    Text(
+                        desc,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+            if (status.isNotBlank()) {
+                StatusPill(text = status, color = statusColor)
+                Spacer(Modifier.width(4.dp))
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** Tappable settings row with optional icon badge and chevron. */
+@Composable
+fun SettingRow(
+    title: String,
+    subtitle: String = "",
+    icon: ImageVector? = null,
+    onClick: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            IconBadge(icon, contentDescription = title)
+            Spacer(Modifier.width(14.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle.isNotBlank()) {
+                Text(
+                    subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** Circular progress ring with a centred [label] and optional [sublabel]. */
+@Composable
+fun ProgressRing(
+    fraction: Float,
+    label: String,
+    sublabel: String = "",
+    modifier: Modifier = Modifier,
+    sizeDp: Int = 104,
+    color: Color = GuardianColors.Primary
+) {
+    val clamped = fraction.coerceIn(0f, 1f)
+    val trackColor = MaterialTheme.colorScheme.outlineVariant
+    Box(
+        modifier = modifier.size(sizeDp.dp)
+            .semantics { contentDescription = "$label $sublabel".trim() },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 10.dp.toPx()
+            val inset = stroke / 2f
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            drawArc(
+                color = trackColor,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            if (clamped > 0f) {
+                drawArc(
+                    brush = Brush.linearGradient(listOf(GuardianColors.SecondaryBlue, color)),
+                    startAngle = -90f,
+                    sweepAngle = 360f * clamped,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            if (sublabel.isNotBlank()) {
+                Text(
+                    sublabel,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
     }
 }
 
@@ -201,26 +453,38 @@ fun DeviceStatusCard(
 ) {
     SectionCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(48.dp)
-                    .background(GuardianColors.Accent.copy(alpha = 0.18f), RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.Shield, contentDescription = null, tint = GuardianColors.Accent)
-            }
+            AvatarInitial(name = deviceName, sizeDp = 52)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(deviceName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(model, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    deviceName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    model,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             ConnectionIndicator(status)
         }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            "Battery $batteryPercent%  •  $networkType  •  Synced ${Format.relativeTime(lastSyncMillis, System.currentTimeMillis())}",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall
-        )
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusPill(
+                text = "Battery $batteryPercent%",
+                color = if (batteryPercent in 1..20) GuardianColors.Danger else GuardianColors.Success
+            )
+            if (networkType.isNotBlank()) StatusPill(text = networkType, color = GuardianColors.Primary)
+            StatusPill(
+                text = "Synced ${Format.relativeTime(lastSyncMillis, System.currentTimeMillis())}",
+                color = GuardianColors.Slate
+            )
+        }
     }
 }
 
@@ -228,51 +492,89 @@ fun DeviceStatusCard(
 fun StatCard(title: String, value: String, subtitle: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     Card(
         modifier = modifier.then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        shape = RoundedCornerShape(20.dp),
+        colors = guardianCardColors(),
+        border = guardianCardBorder(),
+        elevation = guardianCardElevation()
     ) {
         Column(Modifier.padding(16.dp)) {
-            Icon(icon, contentDescription = title, tint = GuardianColors.SecondaryAccent, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.height(8.dp))
+            IconBadge(icon, contentDescription = title)
+            Spacer(Modifier.height(12.dp))
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
 
 @Composable
 fun BatteryCard(percent: Int, modifier: Modifier = Modifier) {
+    val clamped = percent.coerceIn(0, 100)
     SectionCard(modifier = modifier) {
-        Text("Battery", fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        Text("$percent%", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        LinearProgressIndicator(
-            progress = { (percent.coerceIn(0, 100)) / 100f },
-            modifier = Modifier.fillMaxWidth().height(8.dp),
-            color = if (percent <= 20) GuardianColors.Danger else GuardianColors.Success
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ProgressRing(
+                fraction = clamped / 100f,
+                label = "$clamped%",
+                sublabel = "Battery",
+                sizeDp = 92,
+                color = if (clamped <= 20) GuardianColors.Danger else GuardianColors.Success
+            )
+            Spacer(Modifier.width(18.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Battery", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    when {
+                        clamped <= 20 -> "Low battery — please charge soon."
+                        clamped >= 80 -> "Battery looks healthy."
+                        else -> "Battery level is OK."
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = { clamped / 100f },
+                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                    color = if (clamped <= 20) GuardianColors.Danger else GuardianColors.Success,
+                    trackColor = MaterialTheme.colorScheme.outlineVariant,
+                    strokeCap = StrokeCap.Round
+                )
+            }
+        }
     }
 }
 
 @Composable
 fun UsageStatisticsCard(title: String, usedMinutes: Long, limitMinutes: Long, modifier: Modifier = Modifier) {
+    val overLimit = limitMinutes > 0 && usedMinutes >= limitMinutes
     SectionCard(modifier = modifier) {
-        Text(title, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            if (overLimit) StatusPill(text = "Limit reached", color = GuardianColors.Danger)
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             "${Format.durationMinutes(usedMinutes)} of ${Format.durationMinutes(limitMinutes)}",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         LinearProgressIndicator(
             progress = {
                 if (limitMinutes <= 0) 0f else (usedMinutes.toFloat() / limitMinutes).coerceIn(0f, 1f)
             },
             modifier = Modifier.fillMaxWidth().height(8.dp),
-            color = if (usedMinutes >= limitMinutes && limitMinutes > 0) GuardianColors.Danger else GuardianColors.Accent
+            color = if (overLimit) GuardianColors.Danger else GuardianColors.Primary,
+            trackColor = MaterialTheme.colorScheme.outlineVariant,
+            strokeCap = StrokeCap.Round
         )
     }
 }
@@ -286,21 +588,41 @@ fun LocationCard(
     onClick: (() -> Unit)? = null
 ) {
     SectionCard(onClick = onClick) {
-        Text("Location", fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        if (!sharingEnabled) {
-            Text(
-                "Location sharing is off. No location is being shared.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(
+                Icons.Filled.LocationOn,
+                contentDescription = "Location",
+                tint = if (sharingEnabled) GuardianColors.Primary else GuardianColors.Slate
             )
-        } else if (latitude == null || longitude == null) {
-            Text("Sharing is on, but no location has been received yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            Text(String.format("%.5f, %.5f", latitude, longitude), fontWeight = FontWeight.Bold)
-            Text(
-                "Updated ${Format.relativeTime(updatedAtMillis, System.currentTimeMillis())}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Location", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(2.dp))
+                when {
+                    !sharingEnabled -> Text(
+                        "Location sharing is off. No location is being shared.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    latitude == null || longitude == null -> Text(
+                        "Sharing is on, but no location has been received yet.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    else -> {
+                        Text(String.format("%.5f, %.5f", latitude, longitude), fontWeight = FontWeight.Bold)
+                        Text(
+                            "Updated ${Format.relativeTime(updatedAtMillis, System.currentTimeMillis())}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+            StatusPill(
+                text = if (sharingEnabled) "Sharing on" else "Off",
+                color = if (sharingEnabled) GuardianColors.Success else GuardianColors.Slate,
+                showDot = true
             )
         }
     }
@@ -315,20 +637,22 @@ fun PermissionStatusCard(
 ) {
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
+            IconBadge(
                 if (granted) Icons.Filled.Check else Icons.Filled.Warning,
                 contentDescription = null,
                 tint = if (granted) GuardianColors.Success else GuardianColors.Warning
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.SemiBold)
                 Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             if (!granted) {
-                TextButton(onClick = onRequest) { Text("Grant") }
+                TextButton(onClick = onRequest) {
+                    Text("Grant", color = GuardianColors.Primary, fontWeight = FontWeight.SemiBold)
+                }
             } else {
-                Text("Granted", color = GuardianColors.Success, style = MaterialTheme.typography.labelMedium)
+                StatusPill(text = "Granted", color = GuardianColors.Success)
             }
         }
     }
@@ -344,16 +668,36 @@ fun FeatureGrid(items: List<FeatureItem>, modifier: Modifier = Modifier) {
                 rowItems.forEach { item ->
                     Card(
                         modifier = Modifier.weight(1f).clickable { item.onClick() },
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        shape = RoundedCornerShape(20.dp),
+                        colors = guardianCardColors(),
+                        border = guardianCardBorder(),
+                        elevation = guardianCardElevation()
                     ) {
                         Column(
-                            Modifier.padding(16.dp).fillMaxWidth(),
+                            Modifier.padding(vertical = 18.dp, horizontal = 8.dp).fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Icon(item.icon, contentDescription = item.title, tint = GuardianColors.Accent, modifier = Modifier.size(28.dp))
-                            Spacer(Modifier.height(8.dp))
-                            Text(item.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            Box(
+                                Modifier.size(52.dp)
+                                    .background(GuardianColors.Primary.copy(alpha = 0.12f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    item.icon,
+                                    contentDescription = item.title,
+                                    tint = GuardianColors.Primary,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                item.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -363,49 +707,99 @@ fun FeatureGrid(items: List<FeatureItem>, modifier: Modifier = Modifier) {
     }
 }
 
-/** Simple Canvas bar chart. Values are minutes; labels shown under bars. */
+/** Canvas bar chart with blue gradient bars; labels shown under bars. */
 @Composable
-fun ActivityChart(values: List<Long>, labels: List<String>, modifier: Modifier = Modifier) {
+fun BarChart(values: List<Long>, labels: List<String>, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Canvas(Modifier.fillMaxWidth().height(140.dp).semantics { contentDescription = "Usage chart" }) {
-            if (values.isEmpty()) return@Canvas
-            val maxValue = (values.maxOrNull() ?: 1L).coerceAtLeast(1L).toFloat()
-            val barCount = values.size
-            val slotWidth = size.width / barCount
-            val barWidth = slotWidth * 0.55f
-            values.forEachIndexed { index, value ->
-                val barHeight = (value.toFloat() / maxValue) * (size.height - 16f)
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(GuardianColors.Accent, GuardianColors.SecondaryAccent)),
-                    topLeft = Offset(index * slotWidth + (slotWidth - barWidth) / 2f, size.height - barHeight),
-                    size = Size(barWidth, barHeight.coerceAtLeast(4f)),
-                    cornerRadius = CornerRadius(8f, 8f)
+        if (values.isEmpty() || values.all { it <= 0L }) {
+            Box(
+                Modifier.fillMaxWidth().height(140.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "No data yet",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        } else {
+            val baselineColor = MaterialTheme.colorScheme.outlineVariant
+            Canvas(Modifier.fillMaxWidth().height(140.dp).semantics { contentDescription = "Usage chart" }) {
+                val maxValue = (values.maxOrNull() ?: 1L).coerceAtLeast(1L).toFloat()
+                val slotWidth = size.width / values.size
+                val barWidth = slotWidth * 0.55f
+                values.forEachIndexed { index, value ->
+                    val barHeight = ((value.toFloat() / maxValue) * (size.height - 16f)).coerceAtLeast(4f)
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            listOf(GuardianColors.SecondaryBlue, GuardianColors.Primary)
+                        ),
+                        topLeft = Offset(index * slotWidth + (slotWidth - barWidth) / 2f, size.height - barHeight),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = CornerRadius(10f, 10f)
+                    )
+                }
+                drawLine(
+                    color = baselineColor,
+                    start = Offset(0f, size.height - 1f),
+                    end = Offset(size.width, size.height - 1f),
+                    strokeWidth = 2f
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth()) {
-            labels.forEach { label ->
-                Text(
-                    label,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        if (labels.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth()) {
+                val slots = maxOf(values.size, labels.size).coerceAtLeast(1)
+                repeat(slots) { index ->
+                    Text(
+                        labels.getOrNull(index) ?: "",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
+}
+
+/** Simple Canvas bar chart. Values are minutes; labels shown under bars. */
+@Composable
+fun ActivityChart(values: List<Long>, labels: List<String>, modifier: Modifier = Modifier) {
+    BarChart(values = values, labels = labels, modifier = modifier)
 }
 
 @Composable
 fun DeviceListItem(name: String, subtitle: String, status: DeviceConnectionStatus, onClick: () -> Unit) {
     SectionCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            AvatarInitial(name = name, sizeDp = 48)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(name, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    name,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             ConnectionIndicator(status)
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -416,7 +810,7 @@ fun LoadingAnimation(message: String = "Loading…") {
         Modifier.fillMaxWidth().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        CircularProgressIndicator(color = GuardianColors.Accent)
+        CircularProgressIndicator(color = GuardianColors.Primary)
         Spacer(Modifier.height(16.dp))
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -428,11 +822,22 @@ fun EmptyState(title: String, message: String, actionText: String? = null, onAct
         Modifier.fillMaxWidth().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
-        Spacer(Modifier.height(12.dp))
-        Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+        Box(
+            Modifier.size(72.dp)
+                .background(GuardianColors.Primary.copy(alpha = 0.10f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Filled.Info,
+                contentDescription = null,
+                tint = GuardianColors.Primary,
+                modifier = Modifier.size(34.dp)
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
-        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         if (actionText != null && onAction != null) {
             Spacer(Modifier.height(16.dp))
             PremiumButton(actionText, onAction)
@@ -444,10 +849,14 @@ fun EmptyState(title: String, message: String, actionText: String? = null, onAct
 fun ErrorState(message: String, onRetry: (() -> Unit)? = null) {
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Warning, contentDescription = null, tint = GuardianColors.Danger)
+            IconBadge(Icons.Filled.Warning, contentDescription = null, tint = GuardianColors.Danger)
             Spacer(Modifier.width(12.dp))
             Text(message, Modifier.weight(1f), color = GuardianColors.Danger)
-            if (onRetry != null) TextButton(onClick = onRetry) { Text("Retry") }
+            if (onRetry != null) {
+                TextButton(onClick = onRetry) {
+                    Text("Retry", color = GuardianColors.Primary, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }
@@ -462,9 +871,17 @@ fun ConfirmationDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        shape = RoundedCornerShape(20.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
         text = { Text(message) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(confirmText) } },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(confirmText, color = GuardianColors.Primary, fontWeight = FontWeight.SemiBold)
+            }
+        },
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -483,8 +900,21 @@ fun SettingToggleRow(title: String, subtitle: String, checked: Boolean, onChecke
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = GuardianColors.Primary,
+                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                uncheckedBorderColor = MaterialTheme.colorScheme.outline
+            )
+        )
     }
 }

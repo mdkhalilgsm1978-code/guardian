@@ -46,6 +46,16 @@ class GuardianPreferences(private val context: Context) {
         val APP_MODE = stringPreferencesKey("app_mode") // PARENT or CHILD, null = not chosen
         val BACKGROUND_CONNECTION = booleanPreferencesKey("background_connection")
         val PARENT_PHONE = stringPreferencesKey("parent_phone")
+        // v1.3.0
+        val THEME_MODE = stringPreferencesKey("theme_mode") // system | light | dark
+        val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
+        val ACTIVE_DEVICE_ID = stringPreferencesKey("active_device_id")
+        val KNOWN_APPS = stringPreferencesKey("known_apps") // comma-separated package names
+        val LAST_BATTERY_ALERT_DAY = stringPreferencesKey("last_battery_alert_day") // yyyy-MM-dd
+        val GEOFENCE_STATE = stringPreferencesKey("geofence_state") // e.g. inside/outside + place key
+        val LOCATION_HISTORY_ENABLED = booleanPreferencesKey("location_history_enabled")
+        val FILTER_VPN_ENABLED = booleanPreferencesKey("filter_vpn_enabled")
     }
 
     val darkMode: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.DARK_MODE] ?: true }
@@ -82,7 +92,69 @@ class GuardianPreferences(private val context: Context) {
     /** Parent's own phone number, for the one-tap "Call me" dial request. */
     val parentPhone: Flow<String?> = context.guardianDataStore.data.map { it[Keys.PARENT_PHONE] }
 
-    suspend fun setDarkMode(value: Boolean) = edit { it[Keys.DARK_MODE] = value }
+    /**
+     * Theme choice: "system" (default), "light" or "dark". Existing installs
+     * that only ever set the legacy [darkMode] toggle keep that choice until
+     * a theme mode is picked explicitly.
+     */
+    val themeMode: Flow<String> = context.guardianDataStore.data.map { prefs ->
+        prefs[Keys.THEME_MODE]?.takeIf { it == "light" || it == "dark" || it == "system" }
+            ?: prefs[Keys.DARK_MODE]?.let { if (it) "dark" else "light" }
+            ?: "system"
+    }
+    val soundEnabled: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.SOUND_ENABLED] ?: true }
+    val vibrationEnabled: Flow<Boolean> =
+        context.guardianDataStore.data.map { it[Keys.VIBRATION_ENABLED] ?: true }
+    /** Device currently selected in the parent UI (null = none/auto). */
+    val activeDeviceId: Flow<String?> = context.guardianDataStore.data.map { it[Keys.ACTIVE_DEVICE_ID] }
+    /** Package names already seen on the child device (new-app detection). */
+    val knownApps: Flow<Set<String>> = context.guardianDataStore.data.map { prefs ->
+        prefs[Keys.KNOWN_APPS]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
+            ?: emptySet()
+    }
+    /** Last day (yyyy-MM-dd) a low-battery alert was sent, to avoid repeats. */
+    val lastBatteryAlertDay: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.LAST_BATTERY_ALERT_DAY] }
+    /** Last known geofence state, e.g. "inside:home" / "outside:home". */
+    val geofenceState: Flow<String?> = context.guardianDataStore.data.map { it[Keys.GEOFENCE_STATE] }
+    val locationHistoryEnabled: Flow<Boolean> =
+        context.guardianDataStore.data.map { it[Keys.LOCATION_HISTORY_ENABLED] ?: true }
+    /** Web-filter VPN toggle (child-side, visible; default OFF). */
+    val filterVpnEnabled: Flow<Boolean> =
+        context.guardianDataStore.data.map { it[Keys.FILTER_VPN_ENABLED] ?: false }
+
+    suspend fun setDarkMode(value: Boolean) = edit {
+        it[Keys.DARK_MODE] = value
+        it[Keys.THEME_MODE] = if (value) "dark" else "light"
+    }
+
+    /** [value]: "system", "light" or "dark" (anything else becomes "system"). */
+    suspend fun setThemeMode(value: String) = edit {
+        val mode = value.lowercase().takeIf { it == "light" || it == "dark" } ?: "system"
+        it[Keys.THEME_MODE] = mode
+        // Keep the legacy boolean in step for explicit light/dark choices.
+        if (mode == "dark") it[Keys.DARK_MODE] = true
+        if (mode == "light") it[Keys.DARK_MODE] = false
+    }
+    suspend fun setSoundEnabled(value: Boolean) = edit { it[Keys.SOUND_ENABLED] = value }
+    suspend fun setVibrationEnabled(value: Boolean) = edit { it[Keys.VIBRATION_ENABLED] = value }
+    suspend fun setActiveDeviceId(value: String?) = edit {
+        if (value.isNullOrBlank()) it.remove(Keys.ACTIVE_DEVICE_ID) else it[Keys.ACTIVE_DEVICE_ID] = value
+    }
+    suspend fun setKnownApps(value: Set<String>) = edit {
+        it[Keys.KNOWN_APPS] = value.map { pkg -> pkg.trim() }.filter { pkg -> pkg.isNotEmpty() }
+            .distinct().joinToString(",")
+    }
+    suspend fun setLastBatteryAlertDay(value: String?) = edit {
+        if (value.isNullOrBlank()) it.remove(Keys.LAST_BATTERY_ALERT_DAY)
+        else it[Keys.LAST_BATTERY_ALERT_DAY] = value
+    }
+    suspend fun setGeofenceState(value: String?) = edit {
+        if (value.isNullOrBlank()) it.remove(Keys.GEOFENCE_STATE) else it[Keys.GEOFENCE_STATE] = value
+    }
+    suspend fun setLocationHistoryEnabled(value: Boolean) =
+        edit { it[Keys.LOCATION_HISTORY_ENABLED] = value }
+    suspend fun setFilterVpnEnabled(value: Boolean) = edit { it[Keys.FILTER_VPN_ENABLED] = value }
     suspend fun setCloudSyncEnabled(value: Boolean) = edit { it[Keys.CLOUD_SYNC] = value }
     suspend fun setLocationSharingEnabled(value: Boolean) = edit { it[Keys.LOCATION_SHARING] = value }
     suspend fun setSession(email: String?, name: String?) = edit {

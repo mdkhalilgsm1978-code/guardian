@@ -734,6 +734,22 @@ fun CommandsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
             Text("Command history", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            if (commands.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GPill(
+                        "${commands.count { it.status == "Pending" || it.status == "Processing" }} PENDING",
+                        GuardianColors.Warning
+                    )
+                    GPill(
+                        "${commands.count { it.status == "Completed" }} COMPLETED",
+                        GuardianColors.Success
+                    )
+                    GPill(
+                        "${commands.count { it.status == "Failed" }} FAILED",
+                        GuardianColors.Danger
+                    )
+                }
+            }
             if (commands.isEmpty()) {
                 Text("No commands yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
@@ -799,27 +815,30 @@ private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewMode
                     style = MaterialTheme.typography.labelSmall
                 )
             }
-            Text(
-                command.status,
-                color = when (command.status) {
-                    "Completed" -> GuardianColors.Success
-                    "Failed" -> GuardianColors.Danger
-                    "Processing" -> Color(0xFF3D8BFF)
-                    else -> GuardianColors.Warning
-                },
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.labelMedium
-            )
+            GCommandPill(command.status)
         }
         if (command.resultText.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
             Text(command.resultText, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (isImageResult) {
-            val bitmap by produceState<Bitmap?>(null, command.resultUrl) {
-                value = viewModel.loadResultBitmap(command.resultUrl)
+            val bitmapState by produceState<Pair<Boolean, Bitmap?>>(
+                true to null, command.resultUrl
+            ) {
+                value = false to viewModel.loadResultBitmap(command.resultUrl)
             }
-            val preview = bitmap
+            val (loadingBitmap, preview) = bitmapState
+            if (loadingBitmap) {
+                Spacer(Modifier.height(12.dp))
+                Text("Loading result image…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (preview == null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Result image could not be loaded. Check connection and reopen this screen, " +
+                        "or use Download below.",
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             if (preview != null) {
                 Spacer(Modifier.height(12.dp))
                 Image(

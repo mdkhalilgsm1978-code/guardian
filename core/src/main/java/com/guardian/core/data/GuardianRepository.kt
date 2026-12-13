@@ -240,6 +240,9 @@ class GuardianRepository(
         }
     }
 
+    /** Public alias: stores the alert locally and pushes it to the cloud. */
+    suspend fun pushAlertPublic(type: String, title: String, body: String) = addAlert(type, title, body)
+
     suspend fun markAlertRead(id: Long) = database.alertDao().markRead(id)
     suspend fun markAllAlertsRead() = database.alertDao().markAllRead()
 
@@ -260,40 +263,66 @@ class GuardianRepository(
         val remoteId = pushed.getOrNull()
         if (remoteId != null) {
             database.remoteCommandDao().setRemoteId(id, remoteId)
+        } else if (firebase.isConfigured && firebase.currentUid() != null) {
+            // Signed in but the push failed: show it instead of Pending forever.
+            val msg = pushed.exceptionOrNull()?.message ?: "Could not send command."
+            database.remoteCommandDao().update(
+                RemoteCommand(id, deviceId, type, payload, "Failed", now,
+                    System.currentTimeMillis(), "", "", "Send failed: $msg")
+            )
         } else {
             queueSync("COMMAND", "$deviceId|$type|$payload")
         }
         return id
     }
 
-    /** Child side: report command progress/result back to Firestore + Room. */
+    /**
+     * Child side: report command progress/result back to Firestore + Room.
+     * Returns true when Firestore accepted the update.
+     * IMPORTANT: never write ownerUid="" — the parent listens with
+     * whereEqualTo("ownerUid", uid), so blanking it makes the result
+     * invisible to the parent forever (screenshot bug). Only include
+     * ownerUid when we actually have a signed-in uid, and surface
+     * update failures instead of swallowing them.
+     */
     suspend fun reportCommandResult(
         remoteId: String,
         status: String,
         resultUrl: String = "",
         resultText: String = ""
-    ) {
+    ): Boolean {
         val now = System.currentTimeMillis()
+        var cloudOk = false
         if (remoteId.isNotBlank()) {
-            firebase.updateDocument(
-                "remote_commands", remoteId,
-                mapOf(
-                    "status" to status,
-                    "resultUrl" to resultUrl,
-                    "resultText" to resultText,
-                    "updatedAtMillis" to now,
-                    "ownerUid" to (firebase.currentUid() ?: "")
-                )
+            val fields = mutableMapOf<String, Any>(
+                "status" to status,
+                "resultUrl" to resultUrl,
+                "resultText" to resultText,
+                "updatedAtMillis" to now
             )
+            firebase.currentUid()?.let { fields["ownerUid"] = it }
+            var attempt = firebase.updateDocument("remote_commands", remoteId, fields)
+            if (attempt.isFailure) {
+                // One retry (transient network), then queue + keep local state.
+                attempt = firebase.updateDocument("remote_commands", remoteId, fields)
+            }
+            cloudOk = attempt.isSuccess
+            if (!cloudOk) {
+                queueSync("COMMAND_RESULT", "$remoteId|$status")
+            }
             database.remoteCommandDao().findByRemoteId(remoteId)?.let { local ->
                 database.remoteCommandDao().update(
                     local.copy(
                         status = status, resultUrl = resultUrl,
-                        resultText = resultText, updatedAtMillis = now
+                        resultText = if (cloudOk) resultText else
+                            "$resultText (result saved on child; cloud update failed: " +
+                                (attempt.exceptionOrNull()?.message ?: "unknown") + ")",
+                        updatedAtMillis = now
                     )
                 )
             }
         }
+        return cloudOk
     }
 
     suspend fun updateCommandStatus(id: Long, status: String) =
@@ -302,7 +331,33 @@ class GuardianRepository(
     suspend fun addSharedFile(file: SharedFile) = database.sharedFileDao().insert(file)
     suspend fun deleteSharedFile(file: SharedFile) = database.sharedFileDao().delete(file)
 
-    suspend fun upsertRule(rule: SafetyRule) = database.safetyRuleDao().upsert(rule)
+    /**
+     * Saves a safety rule/config entry locally, then pushes it to the
+     * `safety_rules` Firestore collection (doc id = ruleKey) so the other
+     * phone receives it live via the listener in [startLiveSync].
+     * Note: FirebaseGateway.pushDocument does NOT add ownerUid — callers do.
+     * A failed/offline push is queued for WorkManager sync; the local
+     * value is kept either way (offline-first).
+     */
+    suspend fun upsertRule(rule: SafetyRule) {
+        database.safetyRuleDao().upsert(rule)
+        val pushed = firebase.pushDocument(
+            "safety_rules",
+            rule.ruleKey.replace('/', '_'),
+            mapOf(
+                "ruleKey" to rule.ruleKey,
+                "title" to rule.title,
+                "description" to rule.description,
+                "enabled" to rule.enabled,
+                "value" to rule.value,
+                "updatedAtMillis" to System.currentTimeMillis(),
+                "ownerUid" to (firebase.currentUid() ?: "")
+            )
+        )
+        if (pushed.isFailure) {
+            queueSync("SAFETY_RULE", rule.ruleKey)
+        }
+    }
 
     suspend fun seedDefaultRulesIfEmpty() {
         if (database.safetyRuleDao().count() > 0) return
@@ -331,8 +386,8 @@ class GuardianRepository(
 
     /**
      * Starts live listeners for messages, commands, alerts, locations,
-     * device status, gallery index, synced apps, screen-share frames and
-     * call signals. Both apps use the SAME parent Firebase account, so
+     * device status, gallery index, synced apps, screen-share frames,
+     * call signals and safety rules/config. Both apps use the SAME parent Firebase account, so
      * ownerUid matches. [onRemoteCommand] fires on the CHILD for each new
      * Pending command (once per process); execution/consent is the child
      * app's job. Safe to call repeatedly; no-op when signed out.
@@ -548,6 +603,31 @@ class GuardianRepository(
                 .filter { it.status == "ringing" && it.callerRole.isNotBlank() && it.callerRole != role }
                 .maxByOrNull { it.createdAtMillis }
             _incomingCall.value = ringing
+        }?.let { regs += it }
+
+        // Safety rules / config pushed by the other phone (see upsertRule).
+        // Applied straight to Room via the DAO — deliberately NOT via
+        // upsertRule(), so receiving a rule never re-pushes it (no echo loop).
+        firebase.listenOwned("safety_rules") { docs ->
+            syncScope.launch {
+                docs.forEach { (remoteId, data) ->
+                    val ruleKey = data.str("ruleKey", remoteId)
+                    if (ruleKey.isNotBlank()) {
+                        database.safetyRuleDao().upsert(
+                            SafetyRule(
+                                ruleKey = ruleKey,
+                                title = data.str("title", ruleKey),
+                                description = data.str("description", ""),
+                                enabled = data["enabled"] as? Boolean ?: false,
+                                value = data.str("value", "")
+                            )
+                        )
+                    }
+                }
+                if (docs.isNotEmpty()) {
+                    preferences.setLastSyncMillis(System.currentTimeMillis())
+                }
+            }
         }?.let { regs += it }
 
         registrations = regs

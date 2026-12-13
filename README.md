@@ -25,6 +25,18 @@ updating (see docs/FIREBASE_SETUP.md).
 > explicit Android permission + an in-app toggle, show persistent indicators,
 > and can be stopped by the device owner at any time.
 
+## What's new in 1.3.0
+
+Premium blue/navy design system (full light + dark schemes, System/Light/Dark
+theme choice, 20dp bordered cards, status pills, progress rings and bar
+charts), English + Bangla UI strings (`GuardianStrings`), and **live
+safety-rule/config sync** between parent and child through the Firestore
+`safety_rules` collection (alerts keep using `notifications`; no new
+collections). Republish `backend/firebase/firestore.rules` in the Firebase
+console after updating — sync also works with the previous rules, which
+already allowed owner-only `safety_rules`. Rule sync is last-write-wins and
+needs both phones on the same Firebase account, as before.
+
 ## Features
 
 **Parent app** — splash, register/login/forgot password (local PBKDF2 account,
@@ -79,7 +91,7 @@ guardian/
 ├── app-parent/          Guardian Parent (com.guardian.parental)
 ├── app-child/           Guardian Child (com.guardian.parental.child)
 ├── core/                Shared library (com.guardian.core)
-│   ├── designsystem/    Theme + reusable Compose components
+│   ├── designsystem/    Theme, reusable Compose components, EN/BN strings
 │   ├── data/            Room entities/DAOs, DataStore prefs, repository
 │   ├── security/        PBKDF2, PIN, AES/GCM vault crypto, biometrics
 │   ├── device/          Battery/storage/network, UsageStats, location, apps

@@ -17,10 +17,12 @@ import com.guardian.core.data.GuardianPreferences
 import com.guardian.core.data.GuardianRepository
 import com.guardian.core.data.LocationRecord
 import com.guardian.core.data.RemoteCommand
+import com.guardian.core.data.SafetyRule
 import com.guardian.core.device.DeviceActions
 import com.guardian.core.device.DeviceInfoProvider
 import com.guardian.core.device.InstalledAppsProvider
 import com.guardian.core.device.LocationProvider
+import com.guardian.core.device.UsageStatsProvider
 import com.guardian.core.notifications.NotificationHelper
 import com.guardian.parental.MainActivity
 import dagger.hilt.android.AndroidEntryPoint
@@ -64,6 +66,7 @@ class GuardianService : Service() {
     @Inject lateinit var installedAppsProvider: InstalledAppsProvider
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var periodicJob: kotlinx.coroutines.Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -85,11 +88,14 @@ class GuardianService : Service() {
         repository.startLiveSync("CHILD") { command -> dispatch(command) }
         scope.launch { publishStatus() }
         observeIncomingCalls()
+        startPeriodicChecks()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             isRunning = false
+            periodicJob?.cancel()
+            periodicJob = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -101,7 +107,36 @@ class GuardianService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        periodicJob?.cancel()
+        periodicJob = null
         super.onDestroy()
+    }
+
+    /**
+     * Visible, throttled safety checks while the background connection is
+     * on: battery, new apps, geofences + location history (only while the
+     * child has location sharing ON), bedtime/study lock reminders and
+     * app-block reminders. See [ChildSafetyChecks].
+     */
+    private fun startPeriodicChecks() {
+        if (periodicJob?.isActive == true) return
+        periodicJob = scope.launch {
+            while (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == true) {
+                try {
+                    ChildSafetyChecks.runPeriodicChecks(
+                        context = this@GuardianService,
+                        repository = repository,
+                        deviceInfoProvider = deviceInfoProvider,
+                        locationProvider = locationProvider,
+                        installedAppsProvider = installedAppsProvider,
+                        force = false
+                    )
+                } catch (e: Exception) {
+                    // Checks are best-effort and must never kill the service.
+                }
+                kotlinx.coroutines.delay(5 * 60 * 1000L)
+            }
+        }
     }
 
     private fun buildNotification(): Notification {
@@ -418,6 +453,32 @@ class GuardianService : Service() {
                 }
             }
             "GALLERY_DOWNLOAD" -> galleryDownload(command)
+            "INTERNET_PAUSE" -> {
+                val on = command.payload.trim().lowercase() in setOf("on", "true", "1")
+                NotificationHelper.showAlert(
+                    this,
+                    if (on) "Internet paused by parent" else "Internet resumed",
+                    if (on) {
+                        "Your parent paused the internet. It applies through the " +
+                            "Guardian website filter; Guardian messages and SOS still work."
+                    } else {
+                        "Your parent resumed the internet."
+                    }
+                )
+                report(
+                    command, "Completed",
+                    resultText = if (on) {
+                        if (FilterVpnService.isRunning) {
+                            "Internet pause active through the Guardian filter on child device."
+                        } else {
+                            "Internet pause saved; it applies once the child turns on " +
+                                "the Guardian website filter (Settings)."
+                        }
+                    } else {
+                        "Internet resumed on child device."
+                    }
+                )
+            }
             "SCREEN_SHARE_STOP" -> {
                 ScreenShareService.stop(this)
                 NotificationHelper.showAlert(this, "Screen sharing stopped", "Screen sharing was stopped.")
@@ -518,6 +579,12 @@ class BootReceiver : BroadcastReceiver() {
                 if (mode == "CHILD" && paired && preferences.backgroundConnection.first()) {
                     GuardianService.start(context)
                 }
+                if (mode == "CHILD" && paired && preferences.filterVpnEnabled.first()) {
+                    // Consent was already granted by the child; if Android
+                    // refuses the background start, the filter restarts next
+                    // time Guardian is opened (toggle state is preserved).
+                    FilterVpnService.start(context)
+                }
             } finally {
                 pending.finish()
             }
@@ -568,5 +635,484 @@ class GuardianMessagingService : FirebaseMessagingService() {
                 // Token publish is best-effort; Firestore listener still works.
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// v1.3.0 child safety rules: parsing + periodic checks (shared by
+// GuardianService's background loop and ChildViewModel on app open).
+//
+// Config contract (written by the Parent app into safetyRules, cloud-synced):
+//   geofence_zones    lines "name|lat|lng|radiusM|arrival01|departure01"
+//   study_schedule / bedtime_schedule / break_schedule
+//                     "HH:mm-HH:mm", rule enabled flag turns it on/off
+//   app_block         lines "package|HH:mm-HH:mm"
+//   internet_pause    value "on"/"off"
+//   filter_categories csv, e.g. "adult,gambling,social"
+//   blocked_domains   one domain per line
+//   reward_points     int, reward_redeem pending minutes, extra_minutes int
+//
+// Honest limits (also labelled in the child UI): without device-owner /
+// accessibility (which Guardian deliberately does not use) the bedtime/study
+// lock is a full-screen lock *inside Guardian* plus reminders, and app-block
+// is a reminder + parent alert. Guardian cannot force-close other apps.
+// ---------------------------------------------------------------------------
+
+/** A daily time window in minutes since midnight; may wrap past midnight. */
+data class TimeWindow(val startMinute: Int, val endMinute: Int) {
+    fun contains(minuteOfDay: Int): Boolean = when {
+        startMinute == endMinute -> false
+        startMinute < endMinute -> minuteOfDay in startMinute until endMinute
+        else -> minuteOfDay >= startMinute || minuteOfDay < endMinute // overnight
+    }
+
+    fun label(): String = "${formatMinute(startMinute)}–${formatMinute(endMinute)}"
+    fun endsAtLabel(): String = formatMinute(endMinute)
+
+    companion object {
+        fun formatMinute(minute: Int): String =
+            String.format(java.util.Locale.US, "%02d:%02d", (minute / 60) % 24, minute % 60)
+
+        fun parseMinute(text: String): Int? {
+            val parts = text.trim().split(":")
+            if (parts.size != 2) return null
+            val hour = parts[0].trim().toIntOrNull() ?: return null
+            val minute = parts[1].trim().toIntOrNull() ?: return null
+            if (hour !in 0..23 || minute !in 0..59) return null
+            return hour * 60 + minute
+        }
+
+        fun parse(text: String): TimeWindow? {
+            val parts = text.trim().split("-")
+            if (parts.size != 2) return null
+            val start = parseMinute(parts[0]) ?: return null
+            val end = parseMinute(parts[1]) ?: return null
+            return TimeWindow(start, end)
+        }
+    }
+}
+
+data class GeofenceZone(
+    val name: String,
+    val latitude: Double,
+    val longitude: Double,
+    val radiusMeters: Double,
+    val notifyArrival: Boolean,
+    val notifyDeparture: Boolean
+)
+
+data class AppBlockRule(val packageName: String, val window: TimeWindow)
+
+/** Bedtime/study lock currently in effect on this device. */
+data class ChildLockState(val kind: String, val label: String, val window: TimeWindow)
+
+/** Parsed view of the parent-configured safety rules. */
+data class ChildRuleConfig(
+    val geofences: List<GeofenceZone> = emptyList(),
+    val studyWindow: TimeWindow? = null,
+    val bedtimeWindow: TimeWindow? = null,
+    val breakWindow: TimeWindow? = null,
+    val appBlocks: List<AppBlockRule> = emptyList(),
+    val internetPaused: Boolean = false,
+    val filterCategories: Set<String> = emptySet(),
+    val blockedDomains: List<String> = emptyList(),
+    val rewardPoints: Int = 0,
+    val rewardRedeemMinutes: Int = 0,
+    val extraMinutes: Int = 0
+) {
+    /** Active bedtime/study lock for [minuteOfDay], bedtime wins on overlap. */
+    fun activeLock(minuteOfDay: Int): ChildLockState? = when {
+        bedtimeWindow != null && bedtimeWindow.contains(minuteOfDay) ->
+            ChildLockState("bedtime", "Bedtime", bedtimeWindow)
+        studyWindow != null && studyWindow.contains(minuteOfDay) ->
+            ChildLockState("study", "Study time", studyWindow)
+        else -> null
+    }
+
+    companion object {
+        fun parse(rules: List<SafetyRule>): ChildRuleConfig {
+            fun rule(key: String): SafetyRule? = rules.firstOrNull { it.ruleKey == key }
+            fun window(key: String): TimeWindow? {
+                val r = rule(key) ?: return null
+                if (!r.enabled) return null
+                return TimeWindow.parse(r.value)
+            }
+            fun intValue(key: String): Int =
+                rule(key)?.value?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+
+            val geofences = rule("geofence_zones")?.takeIf { it.enabled }?.value
+                ?.lines()?.mapNotNull { line ->
+                    val p = line.split("|")
+                    if (p.size < 4) return@mapNotNull null
+                    val name = p[0].trim()
+                    if (name.isBlank()) return@mapNotNull null
+                    val lat = p[1].trim().toDoubleOrNull() ?: return@mapNotNull null
+                    val lng = p[2].trim().toDoubleOrNull() ?: return@mapNotNull null
+                    val radius = p[3].trim().toDoubleOrNull()?.takeIf { it > 0 }
+                        ?: return@mapNotNull null
+                    GeofenceZone(
+                        name = name,
+                        latitude = lat,
+                        longitude = lng,
+                        radiusMeters = radius,
+                        notifyArrival = p.getOrNull(4)?.trim() != "0",
+                        notifyDeparture = p.getOrNull(5)?.trim() != "0"
+                    )
+                } ?: emptyList()
+
+            val appBlocks = rule("app_block")?.takeIf { it.enabled }?.value
+                ?.lines()?.mapNotNull { line ->
+                    val p = line.split("|", limit = 2)
+                    val pkg = p[0].trim()
+                    if (pkg.isBlank()) return@mapNotNull null
+                    val win = p.getOrNull(1)?.let { TimeWindow.parse(it) }
+                        ?: TimeWindow(0, 23 * 60 + 59) // no window = all day
+                    AppBlockRule(pkg, win)
+                } ?: emptyList()
+
+            val internet = rule("internet_pause")
+            val internetPaused = internet != null && internet.enabled &&
+                internet.value.trim().lowercase() in setOf("on", "true", "1", "yes")
+
+            return ChildRuleConfig(
+                geofences = geofences,
+                studyWindow = window("study_schedule"),
+                bedtimeWindow = window("bedtime_schedule"),
+                breakWindow = window("break_schedule"),
+                appBlocks = appBlocks,
+                internetPaused = internetPaused,
+                filterCategories = rule("filter_categories")?.takeIf { it.enabled }?.value
+                    ?.split(",")?.map { it.trim().lowercase() }
+                    ?.filter { it.isNotBlank() }?.toSet() ?: emptySet(),
+                blockedDomains = rule("blocked_domains")?.takeIf { it.enabled }?.value
+                    ?.lines()?.map { it.trim().lowercase().removePrefix("www.") }
+                    ?.filter { it.isNotBlank() } ?: emptyList(),
+                rewardPoints = intValue("reward_points"),
+                rewardRedeemMinutes = intValue("reward_redeem"),
+                extraMinutes = intValue("extra_minutes")
+            )
+        }
+    }
+}
+
+data class ChildCheckResult(
+    val lock: ChildLockState? = null,
+    /** Labels of restricted apps used recently inside their blocked window. */
+    val blockedAppsInUse: List<String> = emptyList()
+)
+
+/**
+ * Periodic child-side checks. All state that must survive process death
+ * lives in preferences (knownApps, lastBatteryAlertDay, geofenceState);
+ * the rest is in-memory throttling shared by the service loop and the UI
+ * (same process). Every parent-visible event goes through
+ * [GuardianRepository.addAlert] and is also shown on this device — nothing
+ * is reported secretly.
+ */
+object ChildSafetyChecks {
+
+    private var lastLocationFetchMillis = 0L
+    private var lastLocationRecordMillis = 0L
+    private var lastNewAppCheckMillis = 0L
+    private var lastAppBlockCheckMillis = 0L
+    private var cachedBlockedApps: List<String> = emptyList()
+    private var lastLockNotifyKey: String = ""
+    private val appBlockAlertedDay = mutableMapOf<String, Long>()
+
+    fun minuteOfDay(nowMillis: Long = System.currentTimeMillis()): Int {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = nowMillis
+        return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    }
+
+    private fun todayKey(nowMillis: Long = System.currentTimeMillis()): Long {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = nowMillis
+        return cal.get(Calendar.YEAR) * 1000L + cal.get(Calendar.DAY_OF_YEAR)
+    }
+
+    fun distanceMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+        val earthRadius = 6_371_000.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLng = Math.toRadians(lng2 - lng1)
+        val a = sin(dLat / 2) * sin(dLat / 2) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+            sin(dLng / 2) * sin(dLng / 2)
+        return 2 * earthRadius * atan2(sqrt(a), sqrt(1 - a))
+    }
+
+    /**
+     * Runs every check once (each internally throttled). [force] is used
+     * when the child opens Guardian, so new-app/battery/lock state is fresh.
+     */
+    suspend fun runPeriodicChecks(
+        context: Context,
+        repository: GuardianRepository,
+        deviceInfoProvider: DeviceInfoProvider,
+        locationProvider: LocationProvider,
+        installedAppsProvider: InstalledAppsProvider,
+        force: Boolean
+    ): ChildCheckResult {
+        val config = ChildRuleConfig.parse(repository.safetyRules.first())
+        val lock = config.activeLock(minuteOfDay())
+        val paired = !repository.preferences.pairedParentName.first().isNullOrBlank() ||
+            repository.firebase.currentUid() != null
+        if (!paired) return ChildCheckResult(lock = lock)
+
+        try {
+            checkBattery(context, repository, deviceInfoProvider)
+        } catch (e: Exception) { /* best effort */ }
+        try {
+            checkNewApps(context, repository, installedAppsProvider, force)
+        } catch (e: Exception) { /* best effort */ }
+        try {
+            checkLocation(context, repository, locationProvider, config, force)
+        } catch (e: Exception) { /* best effort */ }
+        try {
+            checkLockReminder(context, lock)
+        } catch (e: Exception) { /* best effort */ }
+        val blocked = try {
+            checkAppBlocks(context, repository, config, force)
+        } catch (e: Exception) {
+            cachedBlockedApps
+        }
+        return ChildCheckResult(lock = lock, blockedAppsInUse = blocked)
+    }
+
+    /** Battery at/below 20%: one parent alert per day. */
+    private suspend fun checkBattery(
+        context: Context,
+        repository: GuardianRepository,
+        deviceInfoProvider: DeviceInfoProvider
+    ) {
+        val percent = deviceInfoProvider.current().batteryPercent
+        if (percent !in 1..20) return
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date())
+        if (repository.preferences.lastBatteryAlertDay.first() == today) return
+        repository.preferences.setLastBatteryAlertDay(today)
+        repository.addAlert(
+            "SAFETY", "Low battery",
+            "Child device battery is at $percent%. Please remind your child to charge it."
+        )
+        NotificationHelper.showAlert(
+            context, "Battery low ($percent%)",
+            "Your parent was notified. Please plug in your charger."
+        )
+    }
+
+    /**
+     * New launcher app vs the knownApps baseline. The very first run seeds
+     * the baseline silently so existing apps never alert.
+     */
+    private suspend fun checkNewApps(
+        context: Context,
+        repository: GuardianRepository,
+        installedAppsProvider: InstalledAppsProvider,
+        force: Boolean
+    ) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastNewAppCheckMillis < 15 * 60 * 1000L) return
+        lastNewAppCheckMillis = now
+        val apps = installedAppsProvider.launcherApps()
+            .filter { it.packageName != context.packageName }
+        val current = apps.map { it.packageName }.toSet()
+        val known = repository.preferences.knownApps.first()
+        if (known.isEmpty()) {
+            repository.preferences.setKnownApps(current)
+            return
+        }
+        val newApps = apps.filter { it.packageName !in known }
+        // Baseline always tracks the current set, so a reinstall alerts again.
+        repository.preferences.setKnownApps(current)
+        newApps.take(5).forEach { app ->
+            repository.addAlert(
+                "SAFETY", "New app installed: ${app.label}",
+                "\"${app.label}\" (${app.packageName}) was installed on the child device."
+            )
+            NotificationHelper.showAlert(
+                context, "New app installed: ${app.label}",
+                "Your parent was notified about this new app."
+            )
+        }
+    }
+
+    /**
+     * Location history + geofences, only while the child has location
+     * sharing ON and Android permission is granted. History points are
+     * recorded at most every ~15 minutes; geofences are evaluated on each
+     * fetch (fetches throttled to ~10 minutes in the background loop).
+     */
+    private suspend fun checkLocation(
+        context: Context,
+        repository: GuardianRepository,
+        locationProvider: LocationProvider,
+        config: ChildRuleConfig,
+        force: Boolean
+    ) {
+        if (!repository.preferences.locationSharingEnabled.first()) return
+        if (!locationProvider.hasPermission()) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastLocationFetchMillis < 10 * 60 * 1000L) return
+        val location = locationProvider.currentLocation() ?: return
+        lastLocationFetchMillis = now
+        val historyEnabled = repository.preferences.locationHistoryEnabled.first()
+        if (historyEnabled && now - lastLocationRecordMillis >= 15 * 60 * 1000L) {
+            lastLocationRecordMillis = now
+            val deviceId = repository.preferences.deviceId.first() ?: "this-device"
+            repository.recordLocation(
+                LocationRecord(
+                    deviceId = deviceId,
+                    latitude = location.latitude,
+                    longitude = location.longitude,
+                    accuracyMeters = location.accuracyMeters,
+                    recordedAtMillis = location.recordedAtMillis
+                )
+            )
+            if (repository.firebase.currentUid() != null) {
+                repository.firebase.pushDocument(
+                    "location_shares", null,
+                    mapOf(
+                        "ownerUid" to (repository.firebase.currentUid() ?: ""),
+                        "deviceId" to deviceId,
+                        "latitude" to location.latitude,
+                        "longitude" to location.longitude,
+                        "lat" to location.latitude,
+                        "lng" to location.longitude,
+                        "accuracyMeters" to location.accuracyMeters.toDouble(),
+                        "accuracy" to location.accuracyMeters.toDouble(),
+                        "recordedAtMillis" to location.recordedAtMillis
+                    )
+                )
+            }
+        }
+        evaluateGeofences(context, repository, config, location.latitude, location.longitude)
+    }
+
+    /**
+     * Compares the position against each zone and the persisted
+     * geofenceState ("inside:name" / "outside:name", one per line).
+     * The first observation of a zone seeds its state silently; later
+     * enter/exit transitions alert the parent (per the zone's toggles) and
+     * show a notification on this device.
+     */
+    suspend fun evaluateGeofences(
+        context: Context,
+        repository: GuardianRepository,
+        config: ChildRuleConfig,
+        latitude: Double,
+        longitude: Double
+    ) {
+        if (config.geofences.isEmpty()) return
+        val previous = repository.preferences.geofenceState.first().orEmpty()
+            .lines().mapNotNull { line ->
+                val trimmed = line.trim()
+                when {
+                    trimmed.startsWith("inside:") ->
+                        trimmed.removePrefix("inside:").trim() to true
+                    trimmed.startsWith("outside:") ->
+                        trimmed.removePrefix("outside:").trim() to false
+                    else -> null
+                }
+            }.toMap()
+        val next = mutableMapOf<String, Boolean>()
+        config.geofences.forEach { zone ->
+            val inside = distanceMeters(latitude, longitude, zone.latitude, zone.longitude) <=
+                zone.radiusMeters
+            next[zone.name] = inside
+            val wasInside = previous[zone.name] ?: return@forEach // seed silently
+            if (inside && !wasInside && zone.notifyArrival) {
+                repository.addAlert(
+                    "LOCATION", "Arrived at ${zone.name}",
+                    "Your child arrived at ${zone.name}."
+                )
+                NotificationHelper.showAlert(
+                    context, "Arrived at ${zone.name}",
+                    "Your parent was notified that you arrived."
+                )
+            } else if (!inside && wasInside && zone.notifyDeparture) {
+                repository.addAlert(
+                    "LOCATION", "Left ${zone.name}",
+                    "Your child left ${zone.name}."
+                )
+                NotificationHelper.showAlert(
+                    context, "Left ${zone.name}",
+                    "Your parent was notified that you left."
+                )
+            }
+        }
+        repository.preferences.setGeofenceState(
+            next.entries.joinToString("\n") {
+                if (it.value) "inside:${it.key}" else "outside:${it.key}"
+            }
+        )
+    }
+
+    /** Full-screen reminder once per lock window per day. */
+    private fun checkLockReminder(context: Context, lock: ChildLockState?) {
+        if (lock == null) return
+        val key = "${lock.kind}|${lock.window.startMinute}|${todayKey()}"
+        if (key == lastLockNotifyKey) return
+        lastLockNotifyKey = key
+        NotificationHelper.showFullScreenAlert(
+            context,
+            "${lock.label} until ${lock.window.endsAtLabel()}",
+            "Guardian is in ${lock.label.lowercase()} mode. Open Guardian to " +
+                "contact your parent or request an unlock."
+        )
+    }
+
+    /**
+     * App-block schedule: if a restricted app was used in the last
+     * 10 minutes inside its blocked window, remind the child visibly and
+     * alert the parent at most once per app per day (in-memory throttle).
+     * Needs Usage access; without it this silently does nothing and the UI
+     * says so. Guardian cannot close other apps (no accessibility /
+     * device-owner), so this is a reminder, labelled as such.
+     */
+    private suspend fun checkAppBlocks(
+        context: Context,
+        repository: GuardianRepository,
+        config: ChildRuleConfig,
+        force: Boolean
+    ): List<String> {
+        val nowMinute = minuteOfDay()
+        val active = config.appBlocks.filter { it.window.contains(nowMinute) }
+        if (active.isEmpty()) {
+            cachedBlockedApps = emptyList()
+            return cachedBlockedApps
+        }
+        val now = System.currentTimeMillis()
+        if (!force && now - lastAppBlockCheckMillis < 4 * 60 * 1000L) return cachedBlockedApps
+        lastAppBlockCheckMillis = now
+        val usageProvider = UsageStatsProvider(context)
+        if (!usageProvider.hasUsageAccess()) {
+            cachedBlockedApps = emptyList()
+            return cachedBlockedApps
+        }
+        val usageByPackage = usageProvider.usageForDay(0).associateBy { it.packageName }
+        val inUse = active.mapNotNull { rule ->
+            val usage = usageByPackage[rule.packageName] ?: return@mapNotNull null
+            if (now - usage.lastUsedMillis > 10 * 60 * 1000L) return@mapNotNull null
+            rule to usage.appLabel
+        }
+        cachedBlockedApps = inUse.map { it.second }
+        val today = todayKey(now)
+        inUse.forEach { (rule, label) ->
+            NotificationHelper.showAlert(
+                context, "Time to stop $label",
+                "$label is scheduled as blocked now (${rule.window.label()}). " +
+                    "Guardian can't close it for you — please put it away."
+            )
+            if (appBlockAlertedDay[rule.packageName] != today) {
+                appBlockAlertedDay[rule.packageName] = today
+                repository.addAlert(
+                    "SAFETY", "Blocked app used: $label",
+                    "\"$label\" was used during its blocked time (${rule.window.label()}) " +
+                        "on the child device. Guardian reminded your child on-screen."
+                )
+            }
+        }
+        return cachedBlockedApps
     }
 }

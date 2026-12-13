@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Guardian Firestore security rules (v1.2.0).
+// Guardian Firestore security rules (v1.3.0).
 // Principle: both apps sign in with the SAME parent account, so a signed-in
 // user can only access documents they own (ownerUid == request.auth.uid).
 // IMPORTANT: after updating this file, republish it in the Firebase console
@@ -88,9 +88,17 @@ service cloud.firestore {
       allow create: if isOwner(request.resource.data);
     }
 
+    // Safety rules + app config (v1.3.0: synced live between parent and
+    // child; doc id = ruleKey, fields ruleKey/title/description/enabled/
+    // value/updatedAtMillis/ownerUid). Owner-only, like everything else.
+    // Alerts ride in /notifications above — no new collections in v1.3.0.
+    // NOTE: republish these rules in the Firebase console after updating.
     match /safety_rules/{docId} {
-      allow read, write: if isOwner(resource.data);
+      allow read: if isOwner(resource.data);
       allow create: if isOwner(request.resource.data);
+      allow update: if isOwner(resource.data)
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if isOwner(resource.data);
     }
 
     match /remote_commands/{docId} {

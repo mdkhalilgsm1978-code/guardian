@@ -102,6 +102,16 @@ class ParentViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 30)
     val parentPhone = repository.preferences.parentPhone
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** "light" / "dark" / "system" (preference added for v1.3.0). */
+    val themeMode = repository.preferences.themeMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "system")
+    val soundEnabled = repository.preferences.soundEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val vibrationEnabled = repository.preferences.vibrationEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    /** Selected child device for multi-child families; blank = first paired. */
+    val activeDeviceId = repository.preferences.activeDeviceId
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
 
     private val _deviceInfo = MutableStateFlow<DeviceInfo?>(null)
     val deviceInfo: StateFlow<DeviceInfo?> = _deviceInfo.asStateFlow()
@@ -528,7 +538,9 @@ class ParentViewModel @Inject constructor(
     }
 
     private suspend fun sendCommandNow(type: String, payload: String, successMessage: String? = null) {
-        val deviceId = devices.value.firstOrNull { it.paired && !it.revoked }?.deviceId ?: "unpaired"
+        val paired = devices.value.filter { it.paired && !it.revoked }
+        val deviceId = paired.firstOrNull { it.deviceId == activeDeviceId.value }?.deviceId
+            ?: paired.firstOrNull()?.deviceId ?: "unpaired"
         repository.sendCommand(deviceId, type, payload)
         _statusMessage.value = when {
             !firebaseConfigured ->
@@ -743,4 +755,292 @@ class ParentViewModel @Inject constructor(
     fun showTestNotification() {
         NotificationHelper.showAlert(appContext, "Guardian", "Notifications are working on this device.")
     }
+
+    // ---- v1.3.0: appearance / device selection ----
+
+    fun setThemeMode(mode: String) {
+        val normalized = mode.lowercase()
+        viewModelScope.launch {
+            repository.preferences.setThemeMode(normalized)
+            // Keep the legacy dark-mode flag in sync for any reader of it.
+            when (normalized) {
+                "dark" -> repository.preferences.setDarkMode(true)
+                "light" -> repository.preferences.setDarkMode(false)
+            }
+        }
+    }
+
+    fun setSoundEnabled(value: Boolean) =
+        viewModelScope.launch { repository.preferences.setSoundEnabled(value) }
+
+    fun setVibrationEnabled(value: Boolean) =
+        viewModelScope.launch { repository.preferences.setVibrationEnabled(value) }
+
+    fun setActiveDevice(deviceId: String) =
+        viewModelScope.launch { repository.preferences.setActiveDeviceId(deviceId) }
+
+    /** The device the parent UI is currently managing (active, else first paired). */
+    fun activeDevice(): PairedDevice? {
+        val paired = devices.value.filter { it.paired && !it.revoked }
+        return paired.firstOrNull { it.deviceId == activeDeviceId.value } ?: paired.firstOrNull()
+    }
+
+    fun unlinkDevice(device: PairedDevice) {
+        viewModelScope.launch {
+            if (activeDeviceId.value == device.deviceId) {
+                repository.preferences.setActiveDeviceId("")
+            }
+            repository.removeDevice(device)
+            _statusMessage.value = "${device.deviceName} unlinked from Guardian Parent."
+        }
+    }
+
+    // ---- v1.3.0: safety-rule config (encoding shared with the child app) ----
+    // geofence_zones: lines "name|lat|lng|radiusM|arrival01|departure01"
+    // study_schedule / bedtime_schedule / break_schedule: "HH:mm-HH:mm"
+    // app_block: lines "package|HH:mm-HH:mm"; internet_pause: "on"/"off"
+    // filter_categories: csv; blocked_domains: lines
+    // reward_points / extra_minutes: int string; reward_redeem: minutes or ""
+
+    fun rule(key: String): SafetyRule? = safetyRules.value.firstOrNull { it.ruleKey == key }
+
+    fun saveRule(key: String, title: String, description: String, enabled: Boolean, value: String) {
+        viewModelScope.launch {
+            repository.upsertRule(SafetyRule(key, title, description, enabled, value))
+        }
+    }
+
+    private suspend fun upsertRuleNow(
+        key: String, title: String, description: String, enabled: Boolean, value: String
+    ) = repository.upsertRule(SafetyRule(key, title, description, enabled, value))
+
+    fun setSchedule(key: String, enabled: Boolean, range: String) {
+        val (title, description) = when (key) {
+            "study_schedule" -> "Study time" to "Focus apps only during study hours"
+            "bedtime_schedule" -> "Bedtime schedule" to "Device winds down during bedtime hours"
+            "break_schedule" -> "Break time" to "Scheduled break from screens"
+            else -> key to "Schedule"
+        }
+        viewModelScope.launch {
+            upsertRuleNow(key, title, description, enabled, range)
+            if (key == "bedtime_schedule") {
+                val start = range.substringBefore("-").trim()
+                if (start.matches(Regex("\\d{2}:\\d{2}"))) {
+                    repository.preferences.setBedtime(start)
+                    upsertRuleNow("bedtime", "Bedtime", "Device winds down at the set bedtime", enabled, start)
+                }
+            }
+            _statusMessage.value = "$title ${if (enabled) "on ($range)" else "off"}."
+        }
+    }
+
+    /** Adds/replaces (range != null) or removes (range == null) a scheduled app block. */
+    fun setAppBlock(packageName: String, label: String, range: String?) {
+        viewModelScope.launch {
+            val lines = rule("app_block")?.value.orEmpty().lines()
+                .map { it.trim() }.filter { it.isNotBlank() }
+                .filter { it.substringBefore("|") != packageName }
+                .toMutableList()
+            if (range != null) lines.add("$packageName|$range")
+            upsertRuleNow(
+                "app_block", "Scheduled app blocks",
+                "Apps blocked during the listed hours", lines.isNotEmpty(), lines.joinToString("\n")
+            )
+            _statusMessage.value = if (range != null) {
+                "$label will be blocked $range on the child device."
+            } else {
+                "Scheduled block removed for $label."
+            }
+        }
+    }
+
+    fun setInternetPause(on: Boolean) {
+        viewModelScope.launch {
+            upsertRuleNow(
+                "internet_pause", "Internet pause",
+                "Parent paused internet access on the child device", on, if (on) "on" else "off"
+            )
+            sendCommandNow(
+                "INTERNET_PAUSE", if (on) "on" else "off",
+                if (on) {
+                    "Internet pause sent. It applies on the child device and stays visible there " +
+                        "until you resume it."
+                } else {
+                    "Internet resume sent to the child device."
+                }
+            )
+        }
+    }
+
+    fun setFilter(categories: List<String>, domains: List<String>) {
+        viewModelScope.launch {
+            upsertRuleNow(
+                "filter_categories", "Website filter categories",
+                "Categories filtered on the child device",
+                categories.isNotEmpty(), categories.joinToString(",")
+            )
+            upsertRuleNow(
+                "blocked_domains", "Blocked websites",
+                "Websites blocked on the child device",
+                domains.isNotEmpty(), domains.joinToString("\n")
+            )
+            _statusMessage.value =
+                "Website filter saved. Filtering runs on the child device after the child " +
+                    "approves Guardian's filter (VPN) consent there."
+        }
+    }
+
+    fun addSafeZone(
+        name: String, latitude: Double, longitude: Double, radiusMeters: Int,
+        arrivalAlert: Boolean, departureAlert: Boolean
+    ) {
+        val cleanName = name.replace("|", " ").replace("\n", " ").trim()
+        if (cleanName.isBlank()) {
+            _statusMessage.value = "Give the safe zone a name first."
+            return
+        }
+        viewModelScope.launch {
+            val lines = rule("geofence_zones")?.value.orEmpty().lines()
+                .map { it.trim() }.filter { it.isNotBlank() }
+                .filter { !it.substringBefore("|").equals(cleanName, ignoreCase = true) }
+                .toMutableList()
+            lines.add(
+                "$cleanName|$latitude|$longitude|${radiusMeters.coerceIn(50, 5000)}|" +
+                    "${if (arrivalAlert) 1 else 0}|${if (departureAlert) 1 else 0}"
+            )
+            upsertRuleNow(
+                "geofence_zones", "Safe zones",
+                "Arrival and departure alerts for saved places", true, lines.joinToString("\n")
+            )
+            _statusMessage.value = "Safe zone \"$cleanName\" saved."
+        }
+    }
+
+    fun removeSafeZone(name: String) {
+        viewModelScope.launch {
+            val lines = rule("geofence_zones")?.value.orEmpty().lines()
+                .map { it.trim() }.filter { it.isNotBlank() }
+                .filter { !it.substringBefore("|").equals(name, ignoreCase = true) }
+            upsertRuleNow(
+                "geofence_zones", "Safe zones",
+                "Arrival and departure alerts for saved places",
+                lines.isNotEmpty(), lines.joinToString("\n")
+            )
+            _statusMessage.value = "Safe zone \"$name\" removed."
+        }
+    }
+
+    // ---- v1.3.0: rewards ----
+
+    fun rewardPoints(): Int = rule("reward_points")?.value?.toIntOrNull() ?: 0
+
+    fun awardPoints(points: Int) {
+        if (points == 0) return
+        viewModelScope.launch {
+            val total = (rewardPoints() + points).coerceAtLeast(0)
+            upsertRuleNow(
+                "reward_points", "Reward points",
+                "Points earned for good habits", true, total.toString()
+            )
+            _statusMessage.value = if (points > 0) {
+                "+$points points awarded. Balance: $total."
+            } else {
+                "$points points adjusted. Balance: $total."
+            }
+        }
+    }
+
+    /** Approves a pending redeem request: grants the requested extra minutes. */
+    fun approveRedeem() {
+        viewModelScope.launch {
+            val minutes = rule("reward_redeem")?.value?.toIntOrNull() ?: 0
+            if (minutes <= 0) {
+                _statusMessage.value = "No redeem request is waiting."
+                return@launch
+            }
+            val extra = (rule("extra_minutes")?.value?.toIntOrNull() ?: 0) + minutes
+            upsertRuleNow(
+                "extra_minutes", "Extra screen time",
+                "Bonus minutes granted by the parent", true, extra.toString()
+            )
+            upsertRuleNow(
+                "reward_redeem", "Redeem request",
+                "Extra minutes requested with reward points", false, ""
+            )
+            _statusMessage.value = "Redeem approved: +$minutes extra minutes today."
+        }
+    }
+
+    fun rejectRedeem() {
+        viewModelScope.launch {
+            upsertRuleNow(
+                "reward_redeem", "Redeem request",
+                "Extra minutes requested with reward points", false, ""
+            )
+            _statusMessage.value = "Redeem request declined."
+        }
+    }
+
+    // ---- v1.3.0: weekly report (real data only) ----
+
+    val weeklyReport: WeeklyReport
+        get() {
+            val week = _weekUsage.value
+            val byDay = week.groupBy { it.dayStartMillis }
+                .mapValues { (_, entries) -> entries.sumOf { it.foregroundMillis } / 60000 }
+                .toSortedMap()
+            val total = byDay.values.sum()
+            val today = _todayUsage.value.sumOf { it.foregroundMillis } / 60000
+            val byApp = week.groupBy { it.appLabel.ifBlank { it.packageName } }
+                .mapValues { (_, entries) -> entries.sumOf { it.foregroundMillis } / 60000 }
+            val mostUsed = byApp.maxByOrNull { it.value }
+            val limit = dailyLimitMinutes.value
+            val weekAlerts = alerts.value.filter {
+                it.createdAtMillis >= System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+            }
+            val locations = recentLocations.value
+            val summary = buildString {
+                append("Guardian weekly report\n")
+                append("Screen time (last 7 days): ${total / 60}h ${total % 60}m")
+                append(" • Today: ${today / 60}h ${today % 60}m")
+                append(" • Daily limit: ${limit / 60}h ${limit % 60}m\n")
+                if (mostUsed != null && mostUsed.value > 0) {
+                    append("Most used: ${mostUsed.key} (${mostUsed.value / 60}h ${mostUsed.value % 60}m)\n")
+                }
+                append("Alerts this week: ${weekAlerts.size}")
+                append(" • Location updates recorded: ${locations.size}")
+            }
+            return WeeklyReport(
+                weekTotalMinutes = total,
+                todayMinutes = today,
+                averageDailyMinutes = if (byDay.isEmpty()) 0 else total / byDay.size,
+                dailyMinutes = byDay.entries.map { it.key to it.value },
+                mostUsedApp = mostUsed?.key,
+                mostUsedMinutes = mostUsed?.value ?: 0,
+                alertCount = weekAlerts.size,
+                importantAlertCount = weekAlerts.count { it.type == "SOS" || it.type == "SAFETY" },
+                locationCount = locations.size,
+                lastLocationMillis = locations.maxOfOrNull { it.recordedAtMillis } ?: 0L,
+                limitMinutes = limit,
+                daysOverLimit = byDay.values.count { limit > 0 && it > limit },
+                summaryText = summary
+            )
+        }
 }
+
+/** Real weekly summary computed from usage, alerts and locations. */
+data class WeeklyReport(
+    val weekTotalMinutes: Long,
+    val todayMinutes: Long,
+    val averageDailyMinutes: Long,
+    val dailyMinutes: List<Pair<Long, Long>>,
+    val mostUsedApp: String?,
+    val mostUsedMinutes: Long,
+    val alertCount: Int,
+    val importantAlertCount: Int,
+    val locationCount: Int,
+    val lastLocationMillis: Long,
+    val limitMinutes: Int,
+    val daysOverLimit: Int,
+    val summaryText: String
+)

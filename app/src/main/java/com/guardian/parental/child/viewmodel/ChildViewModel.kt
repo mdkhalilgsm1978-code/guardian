@@ -13,6 +13,7 @@ import com.guardian.core.data.GuardianRepository
 import com.guardian.core.data.LocationRecord
 import com.guardian.core.data.PairedDevice
 import com.guardian.core.data.RemoteCommand
+import com.guardian.core.data.SafetyRule
 import com.guardian.core.device.DeviceActions
 import com.guardian.core.device.DeviceInfo
 import com.guardian.core.device.DeviceInfoProvider
@@ -23,14 +24,22 @@ import com.guardian.core.notifications.NotificationHelper
 import com.guardian.core.pairing.PairingManager
 import com.guardian.core.sync.SyncScheduler
 import com.guardian.parental.child.service.ChildCommandBridge
+import com.guardian.parental.child.service.ChildLockState
+import com.guardian.parental.child.service.ChildRuleConfig
+import com.guardian.parental.child.service.ChildSafetyChecks
+import com.guardian.parental.child.service.FilterVpnService
 import com.guardian.parental.child.service.GuardianService
 import com.guardian.parental.child.service.ScreenShareService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -91,6 +100,43 @@ class ChildViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val notificationsEnabled = repository.preferences.notificationsEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    /** "system" | "light" | "dark" (core keeps legacy darkMode in step). */
+    val themeMode = repository.preferences.themeMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "system")
+    val language = repository.preferences.language
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "en")
+    val soundEnabled = repository.preferences.soundEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val vibrationEnabled = repository.preferences.vibrationEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val filterVpnEnabled = repository.preferences.filterVpnEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val locationHistoryEnabled = repository.preferences.locationHistoryEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val parentPhone = repository.preferences.parentPhone
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Parent-configured rules, parsed (geofences, schedules, rewards…). */
+    val ruleConfig: StateFlow<ChildRuleConfig> = repository.safetyRules
+        .map { ChildRuleConfig.parse(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ChildRuleConfig())
+
+    private val minuteTicker = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(30_000L)
+        }
+    }
+
+    /** Active bedtime/study lock, re-evaluated every 30 seconds. */
+    val lockState: StateFlow<ChildLockState?> =
+        combine(ruleConfig, minuteTicker) { config, now ->
+            config.activeLock(ChildSafetyChecks.minuteOfDay(now))
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val _blockedAppsInUse = MutableStateFlow<List<String>>(emptyList())
+    /** Restricted apps used recently inside their blocked window. */
+    val blockedAppsInUse: StateFlow<List<String>> = _blockedAppsInUse.asStateFlow()
 
     // Standing consent toggles (all default OFF; child can change anytime).
     val remotePaused = repository.preferences.remotePaused
@@ -194,6 +240,50 @@ class ChildViewModel @Inject constructor(
         }
         observeIncomingCallForAutoAnswer()
         observeIncomingCallForWake()
+        // v1.3.0 checks on app open, then once a minute while the UI lives
+        // (GuardianService runs the same throttled checks in background).
+        runSafetyChecks(force = true)
+        viewModelScope.launch {
+            // Restart the website filter if the child left it on and VPN
+            // consent is still granted (prepare() == null).
+            if (repository.preferences.filterVpnEnabled.first() &&
+                !FilterVpnService.isRunning
+            ) {
+                if (android.net.VpnService.prepare(appContext) == null) {
+                    FilterVpnService.start(appContext)
+                } else {
+                    // Consent was revoked in Android Settings: reflect reality.
+                    repository.preferences.setFilterVpnEnabled(false)
+                }
+            }
+            while (true) {
+                delay(60_000L)
+                runSafetyChecks(force = false)
+            }
+        }
+    }
+
+    /**
+     * Battery / new-app / geofence / location-history / lock-reminder /
+     * app-block checks. Throttling lives in [ChildSafetyChecks], shared
+     * with the background service loop.
+     */
+    fun runSafetyChecks(force: Boolean) {
+        viewModelScope.launch {
+            try {
+                val result = ChildSafetyChecks.runPeriodicChecks(
+                    context = appContext,
+                    repository = repository,
+                    deviceInfoProvider = deviceInfoProvider,
+                    locationProvider = locationProvider,
+                    installedAppsProvider = installedAppsProvider,
+                    force = force
+                )
+                _blockedAppsInUse.value = result.blockedAppsInUse
+            } catch (e: Exception) {
+                // Checks must never break the child UI.
+            }
+        }
     }
 
     private var lastAutoAnsweredCallId: String? = null
@@ -257,6 +347,7 @@ class ChildViewModel @Inject constructor(
     }
 
     fun refresh() {
+        runSafetyChecks(force = true)
         _deviceInfo.value = deviceInfoProvider.current()
         _flashlightOn.value = DeviceActions.flashlightOn
         _signedInEmail.value = repository.firebase.currentEmail()
@@ -460,6 +551,8 @@ class ChildViewModel @Inject constructor(
 
     fun disconnectParent() {
         viewModelScope.launch {
+            FilterVpnService.stop(appContext)
+            repository.preferences.setFilterVpnEnabled(false)
             GuardianService.stop(appContext)
             repository.stopLiveSync()
             try {
@@ -711,6 +804,32 @@ class ChildViewModel @Inject constructor(
                 }
             }
             "GALLERY_DOWNLOAD" -> galleryDownload(command)
+            "INTERNET_PAUSE" -> {
+                val on = command.payload.trim().lowercase() in setOf("on", "true", "1")
+                NotificationHelper.showAlert(
+                    appContext,
+                    if (on) "Internet paused by parent" else "Internet resumed",
+                    if (on) {
+                        "Your parent paused the internet. It applies through the " +
+                            "Guardian website filter; Guardian messages and SOS still work."
+                    } else {
+                        "Your parent resumed the internet."
+                    }
+                )
+                report(
+                    command, "Completed",
+                    resultText = if (on) {
+                        if (FilterVpnService.isRunning) {
+                            "Internet pause active through the Guardian filter on child device."
+                        } else {
+                            "Internet pause saved; it applies once the child turns on " +
+                                "the Guardian website filter (Settings)."
+                        }
+                    } else {
+                        "Internet resumed on child device."
+                    }
+                )
+            }
             "SCREEN_SHARE_STOP" -> {
                 ScreenShareService.stop(appContext)
                 NotificationHelper.showAlert(appContext, "Screen sharing stopped", "Screen sharing was stopped.")
@@ -1108,26 +1227,177 @@ class ChildViewModel @Inject constructor(
                     repository.queueSync("LOCATION", "$deviceId|${location.latitude}|${location.longitude}")
                 }
                 _statusMessage.value = "Location shared with your parent just now."
+                try {
+                    ChildSafetyChecks.evaluateGeofences(
+                        appContext, repository, ruleConfig.value,
+                        location.latitude, location.longitude
+                    )
+                } catch (e: Exception) {
+                    // Geofence check is best-effort.
+                }
             }
         }
     }
 
+    /**
+     * One-tap SOS: shares the current location immediately (the SOS tap is
+     * the child's explicit consent for this one share, even if routine
+     * location sharing is off — the confirm dialog says so), pushes an SOS
+     * alert with coordinates to the parent, and sends a message.
+     */
     fun sendSos() {
         viewModelScope.launch {
             val parent = pairedParentName.first() ?: "your parent"
-            repository.addAlert("SOS", "SOS alert sent", "SOS sent to $parent from this device.")
+            var locationText = "Location unavailable (permission off or no GPS fix)."
+            if (locationProvider.hasPermission()) {
+                val location = try {
+                    locationProvider.currentLocation()
+                } catch (e: Exception) {
+                    null
+                }
+                if (location != null) {
+                    val deviceId = repository.preferences.deviceId.first() ?: "this-device"
+                    repository.recordLocation(
+                        LocationRecord(
+                            deviceId = deviceId,
+                            latitude = location.latitude,
+                            longitude = location.longitude,
+                            accuracyMeters = location.accuracyMeters,
+                            recordedAtMillis = location.recordedAtMillis
+                        )
+                    )
+                    if (firebaseConfigured && isSignedIn) {
+                        repository.firebase.pushDocument(
+                            "location_shares", null,
+                            mapOf(
+                                "ownerUid" to (repository.firebase.currentUid() ?: ""),
+                                "deviceId" to deviceId,
+                                "latitude" to location.latitude,
+                                "longitude" to location.longitude,
+                                "lat" to location.latitude,
+                                "lng" to location.longitude,
+                                "accuracyMeters" to location.accuracyMeters.toDouble(),
+                                "accuracy" to location.accuracyMeters.toDouble(),
+                                "recordedAtMillis" to location.recordedAtMillis
+                            )
+                        )
+                    }
+                    locationText = "Location: ${location.latitude}, ${location.longitude} " +
+                        "(https://maps.google.com/?q=${location.latitude},${location.longitude})"
+                }
+            }
+            repository.addAlert(
+                "SOS", "SOS — child needs help",
+                "SOS sent to $parent from this device. $locationText"
+            )
             repository.sendMessage(
                 GuardianRepository.DEFAULT_CONVERSATION,
                 "CHILD",
                 "Me",
-                "🆘 SOS — I need help. Please contact me."
+                "🆘 SOS — I need help. Please contact me. $locationText"
             )
-            NotificationHelper.showAlert(appContext, "SOS sent", "Your SOS alert was recorded and queued for $parent.")
+            NotificationHelper.showAlert(appContext, "SOS sent", "Your SOS alert was sent to $parent.")
             _statusMessage.value = if (firebaseConfigured && isSignedIn) {
-                "SOS sent to $parent."
+                "SOS sent to $parent with your location."
             } else {
                 "SOS recorded on this device and queued. It will send when live sync is signed in — if this is an emergency, call your parent or local emergency number now."
             }
+        }
+    }
+
+    /** Lock-screen "Request unlock": message + parent alert. */
+    fun requestUnlock() {
+        viewModelScope.launch {
+            val lock = lockState.value
+            val label = lock?.label ?: "Guardian lock"
+            repository.addAlert(
+                "SAFETY", "Unlock requested",
+                "Your child asked to unlock during $label" +
+                    (lock?.let { " (until ${it.window.endsAtLabel()})" } ?: "") + "."
+            )
+            repository.sendMessage(
+                GuardianRepository.DEFAULT_CONVERSATION,
+                "CHILD",
+                "Me",
+                "Please unlock Guardian — it's $label time and I need to use my phone."
+            )
+            _statusMessage.value = "Unlock request sent to your parent."
+        }
+    }
+
+    /**
+     * Rewards: ask to redeem points for [minutes] extra minutes. Writes the
+     * reward_redeem rule (cloud-synced for the parent to approve) plus an
+     * alert and a message. Points are only deducted by the parent on
+     * approval; extra_minutes shows the granted balance.
+     */
+    fun redeemReward(minutes: Int) {
+        viewModelScope.launch {
+            val config = ruleConfig.value
+            if (config.rewardRedeemMinutes > 0) {
+                _statusMessage.value =
+                    "You already have a redeem request waiting (${config.rewardRedeemMinutes} min). " +
+                        "Wait for your parent to approve it."
+                return@launch
+            }
+            repository.upsertRule(
+                SafetyRule(
+                    ruleKey = "reward_redeem",
+                    title = "Reward redeem",
+                    description = "Child requested to redeem reward points for extra time",
+                    enabled = true,
+                    value = minutes.toString()
+                )
+            )
+            repository.addAlert(
+                "REWARD", "Reward redeem requested",
+                "Your child wants to redeem reward points for $minutes extra minutes " +
+                    "(balance: ${config.rewardPoints} points)."
+            )
+            repository.sendMessage(
+                GuardianRepository.DEFAULT_CONVERSATION,
+                "CHILD",
+                "Me",
+                "Can I redeem my reward points for $minutes extra minutes, please? " +
+                    "I have ${config.rewardPoints} points."
+            )
+            _statusMessage.value = "Redeem request sent to your parent."
+        }
+    }
+
+    // ---- v1.3.0 settings ----
+
+    fun setThemeMode(mode: String) =
+        viewModelScope.launch { repository.preferences.setThemeMode(mode) }
+
+    fun setLanguage(code: String) =
+        viewModelScope.launch { repository.preferences.setLanguage(code) }
+
+    fun setSoundEnabled(value: Boolean) =
+        viewModelScope.launch { repository.preferences.setSoundEnabled(value) }
+
+    fun setVibrationEnabled(value: Boolean) =
+        viewModelScope.launch { repository.preferences.setVibrationEnabled(value) }
+
+    fun setLocationHistoryEnabled(value: Boolean) =
+        viewModelScope.launch { repository.preferences.setLocationHistoryEnabled(value) }
+
+    /** Called after Android's VPN consent was granted in the UI. */
+    fun onFilterVpnConsentGranted() {
+        viewModelScope.launch {
+            repository.preferences.setFilterVpnEnabled(true)
+            FilterVpnService.start(appContext)
+            _statusMessage.value =
+                "Website filter is ON. A "Guardian filter on" notification stays visible; " +
+                    "you can turn it off anytime in Settings."
+        }
+    }
+
+    fun setFilterVpnOff() {
+        viewModelScope.launch {
+            repository.preferences.setFilterVpnEnabled(false)
+            FilterVpnService.stop(appContext)
+            _statusMessage.value = "Website filter is OFF."
         }
     }
 

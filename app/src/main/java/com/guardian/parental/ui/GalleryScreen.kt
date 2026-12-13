@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guardian.core.data.GalleryItem
 import com.guardian.core.designsystem.EmptyState
+import com.guardian.core.designsystem.GuardianColors
 import com.guardian.core.designsystem.PremiumButton
 import com.guardian.core.designsystem.SectionCard
 import com.guardian.core.device.DeviceActions
@@ -87,6 +88,16 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     "until you request a specific item and the child approves the upload.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GPill(
+                    if (items.isEmpty()) "NO ITEMS SHARED YET" else "${items.size} ITEMS SHARED",
+                    if (items.isEmpty()) GuardianColors.Warning else GuardianColors.Success
+                )
+                GPill(
+                    "${items.count { !it.isVideo }} PHOTOS • ${items.count { it.isVideo }} VIDEOS",
+                    GuardianBlue
+                )
+            }
             if (statusMessage != null) {
                 SectionCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {

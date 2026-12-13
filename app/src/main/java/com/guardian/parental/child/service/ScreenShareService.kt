@@ -15,6 +15,9 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
+import android.content.pm.ServiceInfo
+import android.os.Handler
+import android.os.HandlerThread
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
@@ -55,6 +58,8 @@ class ScreenShareService : Service() {
     private var uploading = false
     private var screenshotCommandRemoteId: String = ""
     private var screenshotDone = false
+    private var captureStartedAtMillis = 0L
+    private var readerThread: HandlerThread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -73,6 +78,7 @@ class ScreenShareService : Service() {
         }
         screenshotCommandRemoteId = intent?.getStringExtra(EXTRA_SCREENSHOT_COMMAND) ?: ""
         screenshotDone = false
+        captureStartedAtMillis = System.currentTimeMillis()
         if (resultCode == 0 || data == null) {
             if (screenshotCommandRemoteId.isNotBlank()) {
                 scope.launch {
@@ -87,11 +93,48 @@ class ScreenShareService : Service() {
         }
 
         NotificationHelper.ensureChannels(this)
-        startForeground(NOTIFICATION_ID, buildNotification())
+        try {
+            // Android 10+ (required on 14+): declare the mediaProjection FGS
+            // type explicitly, BEFORE getMediaProjection, or the system
+            // throws SecurityException and no result is ever reported.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID, buildNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, buildNotification())
+            }
+        } catch (e: Exception) {
+            reportScreenshotFailure("Could not start screen capture service: ${e.message}")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        // Watchdog: if no frame arrives (projection denied/black screen),
+        // report Failed instead of leaving the parent on Pending forever.
+        if (screenshotCommandRemoteId.isNotBlank()) {
+            scope.launch {
+                kotlinx.coroutines.delay(20_000)
+                if (!screenshotDone) {
+                    screenshotDone = true
+                    reportScreenshotFailure(
+                        "No screen frame was captured on the child device within 20 seconds. " +
+                            "Please approve the Android screen-capture prompt and try again."
+                    )
+                    stopSharing()
+                }
+            }
+        }
 
         val projectionManager =
             getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val projection = projectionManager.getMediaProjection(resultCode, data)
+        val projection = try {
+            projectionManager.getMediaProjection(resultCode, data)
+        } catch (e: Exception) {
+            reportScreenshotFailure("Screen capture permission was rejected by Android: ${e.message}")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         mediaProjection = projection
         projection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
@@ -124,7 +167,10 @@ class ScreenShareService : Service() {
                 val now = System.currentTimeMillis()
                 val isScreenshot = screenshotCommandRemoteId.isNotBlank()
                 if (isScreenshot) {
-                    if (!screenshotDone) {
+                    // Skip frames from the first 700ms (consent dialog still
+                    // on screen / black first frame), then capture one frame.
+                    val readyAt = captureStartedAtMillis + 700
+                    if (!screenshotDone && now >= readyAt) {
                         screenshotDone = true
                         val bitmap = imageToBitmap(image, width, height)
                         image.close()
@@ -143,7 +189,7 @@ class ScreenShareService : Service() {
             } catch (e: Exception) {
                 try { image.close() } catch (ignored: Exception) { }
             }
-        }, null)
+        }, Handler(HandlerThread("guardian-capture").also { readerThread = it; it.start() }.looper))
 
         virtualDisplay = projection.createVirtualDisplay(
             "GuardianScreenShare",
@@ -176,6 +222,16 @@ class ScreenShareService : Service() {
             }
         } catch (e: Exception) {
             null
+        }
+    }
+
+    private fun reportScreenshotFailure(message: String) {
+        val id = screenshotCommandRemoteId
+        if (id.isBlank()) return
+        scope.launch {
+            try {
+                repository().reportCommandResult(id, "Failed", resultText = message)
+            } catch (ignored: Exception) { }
         }
     }
 
@@ -273,6 +329,13 @@ class ScreenShareService : Service() {
                     resultText = uploaded.exceptionOrNull()?.message ?: "Screenshot upload failed."
                 )
             }
+        } catch (e: Exception) {
+            try {
+                repo.reportCommandResult(
+                    screenshotCommandRemoteId, "Failed",
+                    resultText = "Screenshot failed on child device: ${e.message ?: "unknown error"}"
+                )
+            } catch (ignored: Exception) { }
         } finally {
             stopSharing()
         }
@@ -334,6 +397,8 @@ class ScreenShareService : Service() {
         imageReader = null
         try { mediaProjection?.stop() } catch (e: Exception) { }
         mediaProjection = null
+        try { readerThread?.quitSafely() } catch (e: Exception) { }
+        readerThread = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

@@ -80,6 +80,7 @@ import com.guardian.core.designsystem.PremiumButton
 import com.guardian.core.designsystem.SecondaryButton
 import com.guardian.core.designsystem.SectionCard
 import com.guardian.core.designsystem.SettingToggleRow
+import com.guardian.core.designsystem.StatusPill
 import com.guardian.core.logic.Format
 import com.guardian.core.security.BiometricHelper
 import com.guardian.core.security.PinManager
@@ -111,7 +112,7 @@ fun SplashScreen(subtitle: String) {
     LaunchedEffect(Unit) { started = true }
     Box(
         Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(GuardianColors.Background, Color(0xFF1B1440), GuardianColors.Background))
+            Brush.verticalGradient(listOf(GuardianColors.DarkCardElevated, GuardianColors.DarkNavy, GuardianColors.DarkNavy))
         ),
         contentAlignment = Alignment.Center
     ) {
@@ -121,6 +122,8 @@ fun SplashScreen(subtitle: String) {
             Text("GUARDIAN", color = Color.White, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(subtitle, color = GuardianColors.SecondaryText)
+            Spacer(Modifier.height(18.dp))
+            StatusPill(text = "Visible & consent-based", color = GuardianColors.SecondaryBlue, showDot = true)
         }
     }
 }
@@ -257,6 +260,7 @@ fun VaultScreen(repository: GuardianRepository) {
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
                     singleLine = true
                 )
                 if (pinHash == null) {
@@ -268,6 +272,7 @@ fun VaultScreen(repository: GuardianRepository) {
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
                         singleLine = true
                     )
                 }
@@ -349,7 +354,7 @@ fun VaultScreen(repository: GuardianRepository) {
                 items.forEach { item ->
                     SectionCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Description, contentDescription = null, tint = GuardianColors.SecondaryAccent)
+                            Icon(Icons.Filled.Description, contentDescription = null, tint = GuardianColors.Primary)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(item.displayName, fontWeight = FontWeight.SemiBold)
@@ -419,6 +424,7 @@ private fun ChangePinCard(repository: GuardianRepository, onMessage: (String?) -
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
             singleLine = true
         )
         Spacer(Modifier.height(8.dp))
@@ -429,6 +435,7 @@ private fun ChangePinCard(repository: GuardianRepository, onMessage: (String?) -
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
             singleLine = true
         )
         Spacer(Modifier.height(12.dp))
@@ -570,8 +577,12 @@ fun MessagesScreen(
                         Column(
                             Modifier
                                 .background(
-                                    if (mine) GuardianColors.Accent else MaterialTheme.colorScheme.surfaceVariant,
-                                    RoundedCornerShape(18.dp)
+                                    if (mine) GuardianColors.Primary else MaterialTheme.colorScheme.surfaceVariant,
+                                    RoundedCornerShape(
+                                        topStart = 20.dp, topEnd = 20.dp,
+                                        bottomStart = if (mine) 20.dp else 6.dp,
+                                        bottomEnd = if (mine) 6.dp else 20.dp
+                                    )
                                 )
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
@@ -625,7 +636,7 @@ fun MessagesScreen(
                                         Icon(
                                             if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                             contentDescription = if (isPlaying) "Pause voice message" else "Play voice message",
-                                            tint = if (mine) Color.White else GuardianColors.Accent
+                                            tint = if (mine) Color.White else GuardianColors.Primary
                                         )
                                     }
                                     Text(
@@ -665,7 +676,7 @@ fun MessagesScreen(
                 IconButton(
                     onClick = { stopRecording(send = true) },
                     modifier = Modifier.size(52.dp)
-                        .background(GuardianColors.Danger, RoundedCornerShape(16.dp))
+                        .background(GuardianColors.Danger, RoundedCornerShape(14.dp))
                 ) {
                     Icon(Icons.Filled.Stop, contentDescription = "Stop and send voice message", tint = Color.White)
                 }
@@ -677,6 +688,7 @@ fun MessagesScreen(
                     onValueChange = { draft = it },
                     label = { Text("Message") },
                     modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
                     maxLines = 3
                 )
                 Spacer(Modifier.width(8.dp))
@@ -714,9 +726,9 @@ fun MessagesScreen(
                         }
                     },
                     modifier = Modifier.size(52.dp)
-                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp))
                 ) {
-                    Icon(Icons.Filled.Mic, contentDescription = "Record voice message", tint = GuardianColors.Accent)
+                    Icon(Icons.Filled.Mic, contentDescription = "Record voice message", tint = GuardianColors.Primary)
                 }
                 Spacer(Modifier.width(8.dp))
                 IconButton(
@@ -727,7 +739,7 @@ fun MessagesScreen(
                         }
                     },
                     modifier = Modifier.size(52.dp)
-                        .background(GuardianColors.Accent, RoundedCornerShape(16.dp))
+                        .background(GuardianColors.Primary, RoundedCornerShape(14.dp))
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message", tint = Color.White)
                 }
@@ -755,6 +767,21 @@ fun ConnectionScreen(
     ) {
         Text("Connection", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         SectionCard {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatusPill(
+                    text = if (isOnline) "Online" else "Offline",
+                    color = if (isOnline) GuardianColors.Success else GuardianColors.Danger,
+                    showDot = true
+                )
+                StatusPill(
+                    text = if (cloudConfigured) "Cloud connected" else "Local mode",
+                    color = if (cloudConfigured) GuardianColors.Primary else GuardianColors.Warning
+                )
+                if (pendingCount > 0) {
+                    StatusPill(text = "$pendingCount pending", color = GuardianColors.Warning)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             Text("Internet: ${if (isOnline) "Available ($networkType)" else "Not available"}", fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(
@@ -807,7 +834,9 @@ fun LegalScreen(title: String, body: String) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SectionCard {
+            Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

@@ -6,11 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.net.VpnService
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,13 +28,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
@@ -39,11 +49,15 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -86,6 +100,7 @@ import com.guardian.core.designsystem.DeviceConnectionStatus
 import com.guardian.core.designsystem.ErrorState
 import com.guardian.core.designsystem.GuardianColors
 import com.guardian.core.designsystem.GuardianLogo
+import com.guardian.core.designsystem.GuardianStrings
 import com.guardian.core.designsystem.GuardianTopBar
 import com.guardian.core.designsystem.LocationCard
 import com.guardian.core.designsystem.PermissionStatusCard
@@ -103,6 +118,8 @@ import com.guardian.core.ui.PRIVACY_POLICY_TEXT
 import com.guardian.core.ui.SplashScreen
 import com.guardian.core.ui.TERMS_TEXT
 import com.guardian.core.ui.VaultScreen
+import com.guardian.parental.child.service.ChildLockState
+import com.guardian.parental.child.service.FilterVpnService
 import com.guardian.parental.child.service.ScreenShareService
 import com.guardian.parental.child.viewmodel.ChildViewModel
 import kotlinx.coroutines.delay
@@ -125,6 +142,48 @@ object ChildRoutes {
 private val bottomRoutes = listOf(
     ChildRoutes.HOME, ChildRoutes.MESSAGES, ChildRoutes.VAULT, ChildRoutes.SETTINGS
 )
+
+/** Localized string with English fallback (unknown keys never leak to UI). */
+private fun tr(lang: String, key: String, fallback: String): String =
+    GuardianStrings.t(lang, key).takeIf { it.isNotBlank() && it != key } ?: fallback
+
+@Composable
+private fun StatusPill(text: String, color: androidx.compose.ui.graphics.Color) {
+    Row(
+        Modifier.background(color.copy(alpha = 0.15f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text, color = color, style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun ChoicePill(text: String, selected: Boolean, onClick: () -> Unit) {
+    val bg = if (selected) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.surfaceVariant
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimary
+        else MaterialTheme.colorScheme.onSurfaceVariant
+    BoxPill(text, bg, fg, onClick)
+}
+
+@Composable
+private fun BoxPill(
+    text: String,
+    bg: androidx.compose.ui.graphics.Color,
+    fg: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit
+) {
+    androidx.compose.foundation.layout.Box(
+        Modifier.background(bg, RoundedCornerShape(50))
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Text(text, color = fg, fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodyMedium)
+    }
+}
 
 private fun hasMicPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -183,7 +242,10 @@ fun ChildApp(viewModel: ChildViewModel) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val pairedParent by viewModel.pairedParentName.collectAsStateWithLifecycle()
+    val lockState by viewModel.lockState.collectAsStateWithLifecycle()
+    val language by viewModel.language.collectAsStateWithLifecycle()
     val pendingApproval by viewModel.pendingApproval.collectAsStateWithLifecycle()
+    val locked = lockState != null && !pairedParent.isNullOrBlank()
     val autoAction by viewModel.autoAction.collectAsStateWithLifecycle()
 
     // Command currently going through a system launcher (consent/camera/mic).
@@ -345,19 +407,19 @@ fun ChildApp(viewModel: ChildViewModel) {
 
     Scaffold(
         bottomBar = {
-            if (currentRoute in bottomRoutes) {
+            if (currentRoute in bottomRoutes && !(locked && currentRoute == ChildRoutes.HOME)) {
                 NavigationBar {
                     NavigationBarItem(
                         selected = currentRoute == ChildRoutes.HOME,
                         onClick = { navController.navigateTopLevel(ChildRoutes.HOME) },
                         icon = { Icon(Icons.Filled.Home, contentDescription = "Home") },
-                        label = { Text("Home") }
+                        label = { Text(tr(language, "nav_home", "Home")) }
                     )
                     NavigationBarItem(
                         selected = currentRoute == ChildRoutes.MESSAGES,
                         onClick = { navController.navigateTopLevel(ChildRoutes.MESSAGES) },
                         icon = { Icon(Icons.Filled.Send, contentDescription = "Messages") },
-                        label = { Text("Messages") }
+                        label = { Text(tr(language, "nav_messages", "Messages")) }
                     )
                     NavigationBarItem(
                         selected = currentRoute == ChildRoutes.VAULT,
@@ -369,7 +431,7 @@ fun ChildApp(viewModel: ChildViewModel) {
                         selected = currentRoute == ChildRoutes.SETTINGS,
                         onClick = { navController.navigateTopLevel(ChildRoutes.SETTINGS) },
                         icon = { Icon(Icons.Filled.Settings, contentDescription = "Settings") },
-                        label = { Text("Settings") }
+                        label = { Text(tr(language, "nav_settings", "Settings")) }
                     )
                 }
             }
@@ -403,7 +465,16 @@ fun ChildApp(viewModel: ChildViewModel) {
                 )
             }
             composable(ChildRoutes.HOME) {
-                ChildHomeScreen(viewModel = viewModel, navigate = { navController.navigate(it) })
+                val lock = lockState
+                if (lock != null && !pairedParent.isNullOrBlank()) {
+                    ChildLockScreen(
+                        viewModel = viewModel,
+                        lock = lock,
+                        navigate = { navController.navigate(it) }
+                    )
+                } else {
+                    ChildHomeScreen(viewModel = viewModel, navigate = { navController.navigate(it) })
+                }
             }
             composable(ChildRoutes.MESSAGES) {
                 val messages by viewModel.messages.collectAsStateWithLifecycle()
@@ -502,6 +573,141 @@ private fun androidx.navigation.NavController.navigateTopLevel(route: String) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true
+    }
+}
+
+
+/**
+ * Bedtime / study lock screen (v1.3.0). Shown instead of Home while a
+ * parent-set schedule window is active. Honest limit, labelled on screen:
+ * this locks Guardian itself and reminds the child — without device-owner
+ * mode Guardian cannot block other apps, and it never pretends to.
+ * Contacting the parent, SOS and emergency dialling always stay available.
+ */
+@Composable
+fun ChildLockScreen(viewModel: ChildViewModel, lock: ChildLockState, navigate: (String) -> Unit) {
+    val context = LocalContext.current
+    val parentName by viewModel.pairedParentName.collectAsStateWithLifecycle()
+    val parentPhone by viewModel.parentPhone.collectAsStateWithLifecycle()
+    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val language by viewModel.language.collectAsStateWithLifecycle()
+    var showSosConfirm by remember { mutableStateOf(false) }
+    val isBedtime = lock.kind == "bedtime"
+
+    Column(
+        Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(32.dp))
+        GuardianLogo(sizeDp = 88)
+        Icon(
+            if (isBedtime) Icons.Filled.Bedtime else Icons.Filled.MenuBook,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            if (isBedtime) tr(language, "child_bedtime", "Bedtime") else "Study time",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold
+        )
+        StatusPill(
+            "Until ${lock.window.endsAtLabel()} • ${lock.window.label()}",
+            MaterialTheme.colorScheme.primary
+        )
+        Text(
+            if (isBedtime) {
+                "It's bedtime. Guardian is locked until ${lock.window.endsAtLabel()} " +
+                    "so you can rest. Sleep well!"
+            } else {
+                "It's study time until ${lock.window.endsAtLabel()}. " +
+                    "Guardian is locked so you can focus."
+            },
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            "This lock is inside Guardian and reminds you of the schedule. " +
+                "Guardian cannot block other apps on this phone.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall
+        )
+        if (statusMessage != null) {
+            SectionCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(statusMessage!!, Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { viewModel.clearStatusMessage() }) { Text("Dismiss") }
+                }
+            }
+        }
+        PremiumButton(
+            text = tr(language, "child_call_parent", "Call parent"),
+            onClick = { navigate(ChildRoutes.CALL) },
+            modifier = Modifier.fillMaxWidth(),
+            icon = Icons.Filled.Call
+        )
+        SecondaryButton(
+            text = tr(language, "child_message_parent", "Message parent"),
+            onClick = { navigate(ChildRoutes.MESSAGES) },
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (!parentPhone.isNullOrBlank()) {
+            SecondaryButton(
+                text = "Dial ${parentName ?: "parent"} ($parentPhone)",
+                onClick = {
+                    try {
+                        context.startActivity(
+                            Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(parentPhone)))
+                        )
+                    } catch (e: Exception) {
+                        viewModel.setStatusMessage("Could not open the dialer on this phone.")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        SecondaryButton(
+            text = "Request unlock",
+            onClick = { viewModel.requestUnlock() },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Button(
+            onClick = { showSosConfirm = true },
+            modifier = Modifier.fillMaxWidth().height(60.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError
+            )
+        ) {
+            Text("🆘 SOS — I need help", fontWeight = FontWeight.Bold)
+        }
+        SecondaryButton(
+            text = "Emergency call (112)",
+            onClick = {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")))
+                } catch (e: Exception) {
+                    viewModel.setStatusMessage("Could not open the dialer on this phone.")
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
+    if (showSosConfirm) {
+        ConfirmationDialog(
+            title = "Send SOS?",
+            message = "An SOS alert with your current location will be sent to " +
+                "${parentName ?: "your parent"}. If this is an emergency, also call " +
+                "your parent or your local emergency number.",
+            confirmText = "Send SOS",
+            onConfirm = {
+                showSosConfirm = false
+                viewModel.sendSos()
+            },
+            onDismiss = { showSosConfirm = false }
+        )
     }
 }
 
@@ -677,6 +883,19 @@ private fun formatCallDuration(startedAtMillis: Long, nowMillis: Long): String {
 }
 
 @Composable
+private fun RuleRow(icon: ImageVector, title: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(12.dp))
+        Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+        Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
 fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
     val context = LocalContext.current
     val info by viewModel.deviceInfo.collectAsStateWithLifecycle()
@@ -698,6 +917,21 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
     val callState by viewModel.callState.collectAsStateWithLifecycle()
     val remotePaused by viewModel.remotePaused.collectAsStateWithLifecycle()
     val gallerySharing by viewModel.gallerySharing.collectAsStateWithLifecycle()
+    val ruleConfig by viewModel.ruleConfig.collectAsStateWithLifecycle()
+    val blockedAppsInUse by viewModel.blockedAppsInUse.collectAsStateWithLifecycle()
+    val lastSync by viewModel.lastSyncMillis.collectAsStateWithLifecycle()
+    val pendingSync by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
+    val parentPhone by viewModel.parentPhone.collectAsStateWithLifecycle()
+    val language by viewModel.language.collectAsStateWithLifecycle()
+    val filterVpnEnabled by viewModel.filterVpnEnabled.collectAsStateWithLifecycle()
+    var localMessage by remember { mutableStateOf<String?>(null) }
+    var filterRunning by remember { mutableStateOf(FilterVpnService.isRunning) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            filterRunning = FilterVpnService.isRunning
+            delay(2000)
+        }
+    }
 
     var locationPermission by remember { mutableStateOf(viewModel.hasLocationPermission) }
     var mediaPermission by remember { mutableStateOf(viewModel.hasMediaPermission) }
@@ -794,23 +1028,54 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
         Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            GuardianLogo(sizeDp = 44)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Hi! You're protected", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(
-                    "Connected parent: ${parentName ?: "not paired"}" +
-                        (signedInEmail?.let { " • $it" } ?: ""),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GuardianLogo(sizeDp = 52)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        tr(language, "child_home_title", "My Guardian"),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Hi! You're protected",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                StatusPill(
+                    if (remotePaused) "PAUSED" else "PROTECTED",
+                    if (remotePaused) GuardianColors.Warning else GuardianColors.Success
                 )
             }
-            ConnectionIndicator(
-                when {
-                    info?.isOnline != true -> DeviceConnectionStatus.OFFLINE
-                    else -> DeviceConnectionStatus.ONLINE
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Shield, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "${tr(language, "child_connected_to", "Connected to")} " +
+                            (parentName ?: tr(language, "child_not_connected", "Not connected yet")),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        (signedInEmail?.let { "$it • " } ?: "") +
+                            "${tr(language, "dashboard_last_sync", "Last sync")}: " +
+                            Format.relativeTime(lastSync, System.currentTimeMillis()) +
+                            if (pendingSync > 0) " • $pendingSync waiting to sync" else "",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
-            )
+                ConnectionIndicator(
+                    when {
+                        info?.isOnline != true -> DeviceConnectionStatus.OFFLINE
+                        pendingSync > 0 -> DeviceConnectionStatus.SYNCING
+                        else -> DeviceConnectionStatus.ONLINE
+                    }
+                )
+            }
         }
 
         if (locationSharing || isSharingScreen || remotePaused || gallerySharing) {
@@ -833,6 +1098,25 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
                     color = GuardianColors.Warning,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+        }
+
+        if (blockedAppsInUse.isNotEmpty()) {
+            SectionCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Block, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Time to stop: ${blockedAppsInUse.joinToString(", ")}",
+                            fontWeight = FontWeight.Bold)
+                        Text(
+                            "This app is scheduled as blocked right now. Guardian can't " +
+                                "close it for you — please put it away. Your parent was reminded too.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
 
@@ -913,25 +1197,139 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
             }
         }
 
-        PremiumButton(
-            text = "🆘 SOS — I need help",
+        Button(
             onClick = { showSosConfirm = true },
-            modifier = Modifier.fillMaxWidth()
-        )
+            modifier = Modifier.fillMaxWidth().height(64.dp),
+            shape = RoundedCornerShape(18.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError
+            )
+        ) {
+            Text("🆘 ${tr(language, "child_sos", "SOS")} — I need help",
+                fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+        }
+
+        SectionCard {
+            Text("Today's rules", fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            RuleRow(
+                Icons.Filled.Timer, tr(language, "child_daily_limit", "Daily limit"),
+                Format.durationMinutes(dailyLimit.toLong()) +
+                    if (ruleConfig.extraMinutes > 0)
+                        " + ${ruleConfig.extraMinutes} extra min" else ""
+            )
+            RuleRow(
+                Icons.Filled.Bedtime, tr(language, "child_bedtime", "Bedtime"),
+                ruleConfig.bedtimeWindow?.label() ?: "from $bedtime"
+            )
+            RuleRow(
+                Icons.Filled.MenuBook, "Study time",
+                ruleConfig.studyWindow?.label() ?: "Not set"
+            )
+            if (ruleConfig.breakWindow != null) {
+                RuleRow(Icons.Filled.Timer, "Break time", ruleConfig.breakWindow!!.label())
+            }
+            RuleRow(
+                Icons.Filled.WifiOff, "Internet",
+                if (ruleConfig.internetPaused) {
+                    if (filterRunning) "Paused by parent (filter on)"
+                    else "Paused by parent — turn the website filter on in Settings to apply it"
+                } else "On"
+            )
+            RuleRow(
+                Icons.Filled.Shield, "Website filter",
+                when {
+                    filterRunning -> "On"
+                    filterVpnEnabled -> "On (starting…)"
+                    else -> "Off — turn on in Settings"
+                }
+            )
+            if (ruleConfig.appBlocks.isNotEmpty()) {
+                RuleRow(
+                    Icons.Filled.Block, "Blocked apps",
+                    "${ruleConfig.appBlocks.size} app(s) on a schedule (reminder only)"
+                )
+            }
+            if (ruleConfig.geofences.isNotEmpty()) {
+                RuleRow(
+                    Icons.Filled.LocationOn, "Places",
+                    ruleConfig.geofences.joinToString(", ") { it.name } +
+                        if (locationSharing) "" else " (needs location sharing on)"
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Bedtime/study lock works inside Guardian with reminders; " +
+                    "Guardian cannot block other apps on this phone.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.EmojiEvents, contentDescription = null,
+                    tint = GuardianColors.Warning)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("My rewards", fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "${ruleConfig.rewardPoints} points" +
+                            if (ruleConfig.extraMinutes > 0)
+                                " • ${ruleConfig.extraMinutes} extra minutes earned" else "",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                StatusPill("${ruleConfig.rewardPoints} ⭐", GuardianColors.Warning)
+            }
+            Spacer(Modifier.height(12.dp))
+            if (ruleConfig.rewardRedeemMinutes > 0) {
+                Text(
+                    "Redeem request waiting: ${ruleConfig.rewardRedeemMinutes} extra " +
+                        "minutes. Your parent needs to approve it.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SecondaryButton(
+                        text = "Redeem 15 min",
+                        onClick = { viewModel.redeemReward(15) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryButton(
+                        text = "Redeem 30 min",
+                        onClick = { viewModel.redeemReward(30) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
 
         UsageStatisticsCard(
             title = "Screen time today (limit ${Format.durationMinutes(dailyLimit.toLong())}, bedtime $bedtime)",
             usedMinutes = todayMinutes,
             limitMinutes = dailyLimit.toLong()
         )
+        Text(
+            tr(language, "child_request_time", "Request more time"),
+            fontWeight = FontWeight.SemiBold
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SecondaryButton(
-                text = "Ask for 30 more min",
+                text = "+15 min",
+                onClick = { viewModel.requestMoreTime(15) },
+                modifier = Modifier.weight(1f)
+            )
+            SecondaryButton(
+                text = "+30 min",
                 onClick = { viewModel.requestMoreTime(30) },
                 modifier = Modifier.weight(1f)
             )
             SecondaryButton(
-                text = "Message parent",
+                text = tr(language, "child_message_parent", "Message parent"),
                 onClick = { navigate(ChildRoutes.MESSAGES) },
                 modifier = Modifier.weight(1f)
             )
@@ -1098,19 +1496,48 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
             }
         }
 
-        PremiumButton(
-            text = "Call parent",
-            onClick = { startCallWithMic() },
-            modifier = Modifier.fillMaxWidth(),
-            icon = Icons.Filled.Call
-        )
-        SecondaryButton(
-            text = "Open call screen",
-            onClick = { navigate(ChildRoutes.CALL) },
-            modifier = Modifier.fillMaxWidth()
-        )
+        SectionCard {
+            Text("Contact parent", fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+            PremiumButton(
+                text = tr(language, "child_call_parent", "Call parent"),
+                onClick = { startCallWithMic() },
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Filled.Call
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SecondaryButton(
+                    text = tr(language, "child_message_parent", "Message parent"),
+                    onClick = { navigate(ChildRoutes.MESSAGES) },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = "Call screen",
+                    onClick = { navigate(ChildRoutes.CALL) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (!parentPhone.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                SecondaryButton(
+                    text = "Dial ${parentName ?: "parent"} ($parentPhone)",
+                    onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(parentPhone)))
+                            )
+                        } catch (e: Exception) {
+                            viewModel.setStatusMessage("Could not open the dialer on this phone.")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
 
-        Text("Safety rules", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+        Text(tr(language, "child_safety_rules", "Safety rules"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
         if (rules.isEmpty()) {
             Text("No safety rules yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
@@ -1127,7 +1554,11 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
                             Text(rule.title, fontWeight = FontWeight.SemiBold)
                             Text(rule.description, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                "Value: ${rule.value} • ${if (rule.enabled) "On" else "Off"}",
+                                "Value: " +
+                                    (if (rule.value.contains("\n"))
+                                        "${rule.value.lines().count { it.isNotBlank() }} entries"
+                                    else rule.value.take(80)) +
+                                    " • ${if (rule.enabled) "On" else "Off"}",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -1137,7 +1568,7 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
             }
         }
 
-        Text("Permissions", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+        Text(tr(language, "child_permissions", "Permissions"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
         PermissionStatusCard(
             title = "Location",
             description = "Lets you share location when you turn sharing on.",
@@ -1203,7 +1634,7 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
     if (showSosConfirm) {
         ConfirmationDialog(
             title = "Send SOS?",
-            message = "An SOS alert will be sent to ${parentName ?: "your parent"}. If this is an emergency, also call your parent or your local emergency number.",
+            message = "An SOS alert with your current location will be sent to ${parentName ?: "your parent"}. If this is an emergency, also call your parent or your local emergency number.",
             confirmText = "Send SOS",
             onConfirm = {
                 showSosConfirm = false
@@ -1383,7 +1814,6 @@ fun ChildSettingsScreen(
     val context = LocalContext.current
     val parentName by viewModel.pairedParentName.collectAsStateWithLifecycle()
     val signedInEmail by viewModel.signedInEmail.collectAsStateWithLifecycle()
-    val darkMode by viewModel.darkMode.collectAsStateWithLifecycle()
     val biometric by viewModel.biometricEnabled.collectAsStateWithLifecycle()
     val notifications by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
     val locationSharing by viewModel.locationSharingEnabled.collectAsStateWithLifecycle()
@@ -1397,16 +1827,39 @@ fun ChildSettingsScreen(
     val screenShareAuto by viewModel.screenShareAuto.collectAsStateWithLifecycle()
     val callAutoAnswer by viewModel.callAutoAnswer.collectAsStateWithLifecycle()
     val backgroundConnection by viewModel.backgroundConnection.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val language by viewModel.language.collectAsStateWithLifecycle()
+    val soundEnabled by viewModel.soundEnabled.collectAsStateWithLifecycle()
+    val vibrationEnabled by viewModel.vibrationEnabled.collectAsStateWithLifecycle()
+    val filterVpnEnabled by viewModel.filterVpnEnabled.collectAsStateWithLifecycle()
+    val locationHistoryEnabled by viewModel.locationHistoryEnabled.collectAsStateWithLifecycle()
+    val ruleConfig by viewModel.ruleConfig.collectAsStateWithLifecycle()
+    var localMessage by remember { mutableStateOf<String?>(null) }
+    var filterRunning by remember { mutableStateOf(FilterVpnService.isRunning) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            filterRunning = FilterVpnService.isRunning
+            delay(2000)
+        }
+    }
+    val vpnConsentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.onFilterVpnConsentGranted()
+        } else {
+            localMessage = "VPN permission was not granted, so the website filter stays off."
+        }
+    }
     var showDisconnect by remember { mutableStateOf(false) }
     var showSwitchMode by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var localMessage by remember { mutableStateOf<String?>(null) }
 
     Column(
         Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(tr(language, "settings_title", "Settings"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         if (localMessage != null) {
             SectionCard { Text(localMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
@@ -1563,6 +2016,14 @@ fun ChildSettingsScreen(
                 checked = locationSharing,
                 onCheckedChange = { viewModel.setLocationSharing(it) }
             )
+            SettingToggleRow(
+                title = tr(language, "settings_location_history", "Location history"),
+                subtitle = "While location sharing is ON, save a location point about " +
+                    "every 15 minutes so your parent can see where you have been. " +
+                    "Place (geofence) arrival/departure alerts also need location sharing ON.",
+                checked = locationHistoryEnabled,
+                onCheckedChange = { viewModel.setLocationHistoryEnabled(it) }
+            )
             if (isSharingScreen) {
                 PremiumButton(
                     text = "Stop screen sharing now",
@@ -1574,18 +2035,106 @@ fun ChildSettingsScreen(
             }
         }
         SectionCard {
-            Text("App", fontWeight = FontWeight.SemiBold)
-            SettingToggleRow(
-                title = "Dark mode",
-                subtitle = "Premium dark theme (light mode also supported)",
-                checked = darkMode,
-                onCheckedChange = { viewModel.setDarkMode(it) }
+            Text("Website filter", fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Blocks websites your parent listed, using a visible DNS filter (VPN). " +
+                    "Android will ask for VPN permission, a \"Guardian filter on\" " +
+                    "notification and the system VPN icon stay visible, and you can " +
+                    "turn it off here anytime.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             SettingToggleRow(
-                title = "Notifications",
+                title = "Website filter",
+                subtitle = when {
+                    filterRunning && ruleConfig.internetPaused ->
+                        "ON — internet is paused by your parent (Guardian messages/SOS still work)"
+                    filterRunning -> "ON — filtering is active"
+                    filterVpnEnabled -> "ON — starting…"
+                    else -> "OFF — no websites are filtered"
+                },
+                checked = filterVpnEnabled,
+                onCheckedChange = { enabled ->
+                    if (enabled) {
+                        val consentIntent = VpnService.prepare(context)
+                        if (consentIntent == null) {
+                            viewModel.onFilterVpnConsentGranted()
+                        } else {
+                            vpnConsentLauncher.launch(consentIntent)
+                        }
+                    } else {
+                        viewModel.setFilterVpnOff()
+                    }
+                }
+            )
+            if (ruleConfig.filterCategories.isNotEmpty() || ruleConfig.blockedDomains.isNotEmpty()) {
+                Text(
+                    "Parent settings: " +
+                        (if (ruleConfig.filterCategories.isNotEmpty())
+                            "categories ${ruleConfig.filterCategories.joinToString(", ")}" else "") +
+                        (if (ruleConfig.blockedDomains.isNotEmpty())
+                            " • ${ruleConfig.blockedDomains.size} blocked site(s)" else ""),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Honest limits: this filters DNS lookups with small sample category " +
+                    "lists. Apps using private/encrypted DNS or direct IP addresses " +
+                    "can bypass it. Internet pause only applies while this filter is on.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        SectionCard {
+            Text(tr(language, "settings_theme", "Theme"), fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChoicePill(
+                    tr(language, "settings_theme_system", "System"),
+                    themeMode == "system"
+                ) { viewModel.setThemeMode("system") }
+                ChoicePill(
+                    tr(language, "settings_theme_light", "Light"),
+                    themeMode == "light"
+                ) { viewModel.setThemeMode("light") }
+                ChoicePill(
+                    tr(language, "settings_theme_dark", "Dark"),
+                    themeMode == "dark"
+                ) { viewModel.setThemeMode("dark") }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Language, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text(tr(language, "settings_language", "Language"),
+                    fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChoicePill("English", language == "en") { viewModel.setLanguage("en") }
+                ChoicePill("বাংলা", language == "bn") { viewModel.setLanguage("bn") }
+            }
+            Spacer(Modifier.height(8.dp))
+            SettingToggleRow(
+                title = tr(language, "settings_notifications", "Notifications"),
                 subtitle = "Safety reminders and Guardian alerts",
                 checked = notifications,
                 onCheckedChange = { viewModel.setNotifications(it) }
+            )
+            SettingToggleRow(
+                title = tr(language, "settings_sound", "Notification sound"),
+                subtitle = "Play a sound for Guardian alerts",
+                checked = soundEnabled,
+                onCheckedChange = { viewModel.setSoundEnabled(it) }
+            )
+            SettingToggleRow(
+                title = tr(language, "settings_vibration", "Vibration"),
+                subtitle = "Vibrate for Guardian alerts",
+                checked = vibrationEnabled,
+                onCheckedChange = { viewModel.setVibrationEnabled(it) }
             )
             SettingToggleRow(
                 title = "Biometric vault unlock",
@@ -1612,6 +2161,20 @@ fun ChildSettingsScreen(
                 }
             )
         }
+        SectionCard {
+            Text(tr(language, "settings_privacy", "Privacy"), fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                tr(language, "child_visible_notice", "Guardian is visible — nothing is hidden.") +
+                    " Your parent can only see what the toggles above allow: location " +
+                    "(while sharing is on), app list and screen time, messages you send, " +
+                    "and requests you approve. Bedtime/study lock and app-block are " +
+                    "reminders inside Guardian — Guardian cannot block other apps. " +
+                    "To unlink completely, use \"Disconnect parent\" at the top: " +
+                    "sharing turns off and this phone signs out.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         SecondaryButton(
             text = "Connection & sync",
             onClick = { navigate(ChildRoutes.CONNECTION) },
@@ -1633,7 +2196,7 @@ fun ChildSettingsScreen(
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            "Guardian version 1.2.0 (Child mode) • ${viewModel.firebaseStatus}",
+            "Guardian version 1.3.0 (Child mode) • ${viewModel.firebaseStatus}",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
