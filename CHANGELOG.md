@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.4.1 — Duplicate devices + silent delete (versionCode 7)
+- Devices list auto-dedupes: legacy duplicates (same model+name as a
+  newer/online device, long-offline) are auto-hidden persistently;
+  active child auto-switches to the online/newest device.
+- Unlink/revoke/Folder delete always succeed locally and persist;
+  cloud cleanup is best-effort, owned-docs only, silent with a quiet
+  retry queue — no more raw PERMISSION_DENIED banner (legacy docs with
+  missing/foreign ownerUid are skipped; rules unchanged, still
+  owner-only delete).
+- Devices UI compact: setup checklist collapsed (tap Show), plus a
+  "Clean old devices" button when hidden duplicates exist.
+- Notifications stay read/deleted: stable alert ids (local row = cloud
+  doc), read flag synced to cloud (isRead/readAtMillis), read/deleted
+  id sets persisted on-device so listeners never resurrect them,
+  opening Notifications marks shown alerts read, per-item delete +
+  Clear all, accurate unread badge, legacy duplicates collapsed.
+- Mode switch never traps: visible "Switch mode" on Child home, setup
+  and settings; unpaired switches freely (no code asked), paired needs
+  the parent disconnect code; mode chooser has Back to previous mode
+  (button + system back). No clearing app data, ever.
+
 ## 1.4.0 — Fixes + Folder + pairing + essentials (versionCode 6)
 
 ### Firebase console steps (required, do these once)

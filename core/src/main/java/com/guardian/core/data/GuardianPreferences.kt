@@ -58,6 +58,13 @@ class GuardianPreferences(private val context: Context) {
         val FILTER_VPN_ENABLED = booleanPreferencesKey("filter_vpn_enabled")
         // Parent Folder items deleted/hidden locally (comma-separated fileIds).
         val HIDDEN_FOLDER_IDS = stringPreferencesKey("hidden_folder_ids")
+        // v1.4.1: duplicate/legacy/unlinked deviceIds hidden on this phone.
+        val HIDDEN_DEVICE_IDS = stringPreferencesKey("hidden_device_ids")
+        // Notification ids (remoteId) read/deleted on this phone: listeners
+        // must never resurrect them as unread, even if cloud update failed.
+        val READ_ALERT_IDS = stringPreferencesKey("read_alert_ids")
+        val DELETED_ALERT_IDS = stringPreferencesKey("deleted_alert_ids")
+        val PREVIOUS_APP_MODE = stringPreferencesKey("previous_app_mode")
         // v1.4.0 pairing: child signs in anonymously and is linked to the
         // parent account; these identify that link on this device.
         val PAIRED_OWNER_UID = stringPreferencesKey("paired_owner_uid")
@@ -155,6 +162,21 @@ class GuardianPreferences(private val context: Context) {
         prefs[Keys.HIDDEN_FOLDER_IDS]?.split(',')?.map { it.trim() }
             ?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
     }
+    /** Device ids hidden on this phone (duplicates/unlinked); persists. */
+    val hiddenDeviceIds: Flow<Set<String>> = context.guardianDataStore.data.map { prefs ->
+        prefs[Keys.HIDDEN_DEVICE_IDS]?.split(',')?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+    }
+    val readAlertIds: Flow<Set<String>> = context.guardianDataStore.data.map { prefs ->
+        prefs[Keys.READ_ALERT_IDS]?.split(',')?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+    }
+    val deletedAlertIds: Flow<Set<String>> = context.guardianDataStore.data.map { prefs ->
+        prefs[Keys.DELETED_ALERT_IDS]?.split(',')?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+    }
+    val previousAppMode: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.PREVIOUS_APP_MODE] }
     /** Parent account uid this child device is linked to (null = not linked). */
     val pairedOwnerUid: Flow<String?> = context.guardianDataStore.data.map { it[Keys.PAIRED_OWNER_UID] }
     val pairedParentEmail: Flow<String?> =
@@ -265,8 +287,13 @@ class GuardianPreferences(private val context: Context) {
     }
     suspend fun setAppMode(value: String?) {
         mirrorIdentity("app_mode", value)
-        edit {
-            if (value == null) it.remove(Keys.APP_MODE) else it[Keys.APP_MODE] = value
+        edit { prefs ->
+            val current = prefs[Keys.APP_MODE]
+            // Remember where we came from so the chooser always has a Back.
+            if (value == null && !current.isNullOrBlank()) {
+                prefs[Keys.PREVIOUS_APP_MODE] = current
+            }
+            if (value == null) prefs.remove(Keys.APP_MODE) else prefs[Keys.APP_MODE] = value
         }
     }
 
@@ -325,6 +352,24 @@ class GuardianPreferences(private val context: Context) {
         else it[Keys.DISMISSED_UPDATE_TAG] = value
     }
 
+    suspend fun addHiddenDeviceIds(ids: Set<String>) = edit { prefs ->
+        val current = prefs[Keys.HIDDEN_DEVICE_IDS]?.split(',')
+            ?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+        prefs[Keys.HIDDEN_DEVICE_IDS] = (current + ids.map { it.trim() }
+            .filter { it.isNotEmpty() }).distinct().joinToString(",")
+    }
+    suspend fun addReadAlertIds(ids: Collection<String>) = edit { prefs ->
+        val current = prefs[Keys.READ_ALERT_IDS]?.split(',')
+            ?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+        prefs[Keys.READ_ALERT_IDS] = (current + ids.map { it.trim() }
+            .filter { it.isNotEmpty() }).distinct().takeLast(500).joinToString(",")
+    }
+    suspend fun addDeletedAlertIds(ids: Collection<String>) = edit { prefs ->
+        val current = prefs[Keys.DELETED_ALERT_IDS]?.split(',')
+            ?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+        prefs[Keys.DELETED_ALERT_IDS] = (current + ids.map { it.trim() }
+            .filter { it.isNotEmpty() }).distinct().takeLast(500).joinToString(",")
+    }
     suspend fun setHiddenFolderIds(value: Set<String>) = edit {
         it[Keys.HIDDEN_FOLDER_IDS] = value.map { id -> id.trim() }
             .filter { id -> id.isNotEmpty() }.distinct().joinToString(",")

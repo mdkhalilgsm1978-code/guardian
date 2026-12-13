@@ -1067,6 +1067,20 @@ fun SetupScreen(
             onClick = onOpenChecklist,
             modifier = Modifier.fillMaxWidth()
         )
+        // Wrong mode? Leave freely while not paired — no data clearing.
+        var showSwitchModeSetup by remember { mutableStateOf(false) }
+        SecondaryButton(
+            text = "Switch mode (Parent / Child)",
+            onClick = { showSwitchModeSetup = true },
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (showSwitchModeSetup) {
+            SwitchModeDialog(
+                viewModel = viewModel,
+                onDismiss = { showSwitchModeSetup = false },
+                onMessage = { message = it }
+            )
+        }
         Text(
             viewModel.firebaseStatus,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1331,6 +1345,22 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
                     }
                 )
             }
+        }
+
+        // Always-visible way out of Child mode (never trapped, never
+        // needs clearing app data). Unpaired: free. Paired: parent code.
+        var showSwitchModeHome by remember { mutableStateOf(false) }
+        SecondaryButton(
+            text = "Switch mode (Parent / Child)",
+            onClick = { showSwitchModeHome = true },
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (showSwitchModeHome) {
+            SwitchModeDialog(
+                viewModel = viewModel,
+                onDismiss = { showSwitchModeHome = false },
+                onMessage = { localMessage = it }
+            )
         }
 
         if (locationSharing || isSharingScreen || remotePaused || gallerySharing) {
@@ -2547,7 +2577,7 @@ subtitle = "Save a location point about every 15 minutes (needs location sharing
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            "Guardian version 1.4.0 (Child mode) • ${viewModel.firebaseStatus}",
+            "Guardian version 1.4.1 (Child mode) • ${viewModel.firebaseStatus}",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
@@ -2611,37 +2641,10 @@ subtitle = "Save a location point about every 15 minutes (needs location sharing
         )
     }
     if (showSwitchMode) {
-        var switchPin by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showSwitchMode = false },
-            title = { Text("Switch mode?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "This phone will go back to the mode chooser. While paired, " +
-                            "switching mode needs the parent disconnect code."
-                    )
-                    OutlinedTextField(
-                        value = switchPin,
-                        onValueChange = { switchPin = it.filter { c -> c.isDigit() }.take(6) },
-                        label = { Text("Parent disconnect code") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.switchMode(switchPin) { success, text ->
-                        localMessage = text
-                        if (success) showSwitchMode = false
-                    }
-                }) { Text("Switch mode") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSwitchMode = false }) { Text("Cancel") }
-            }
+        SwitchModeDialog(
+            viewModel = viewModel,
+            onDismiss = { showSwitchMode = false },
+            onMessage = { localMessage = it }
         )
     }
     if (showDisconnect) {
@@ -2683,4 +2686,62 @@ subtitle = "Save a location point about every 15 minutes (needs location sharing
             }
         )
     }
+}
+
+
+/**
+ * Switch Parent/Child mode. Not paired: switches freely, no code asked.
+ * Paired: parent disconnect code required (existing protection), with a
+ * clear explanation. Success clears the mode, returning to the chooser
+ * (which itself has a Back to the previous mode).
+ */
+@Composable
+fun SwitchModeDialog(
+    viewModel: ChildViewModel,
+    onDismiss: () -> Unit,
+    onMessage: (String) -> Unit
+) {
+    val isPaired by viewModel.isPaired.collectAsStateWithLifecycle()
+    var switchPin by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Switch mode?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isPaired) {
+                    Text(
+                        "This phone is connected to a parent. Enter the parent " +
+                            "disconnect code to switch mode. Your parent generates " +
+                            "it in Guardian Parent > Pair device. You can also " +
+                            "disconnect first, then switch freely."
+                    )
+                    OutlinedTextField(
+                        value = switchPin,
+                        onValueChange = { switchPin = it.filter { c -> c.isDigit() }.take(6) },
+                        label = { Text("Parent disconnect code") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Text(
+                        "This phone is not connected to a parent, so you can " +
+                            "switch freely. You will go back to the mode chooser " +
+                            "to pick Parent or Child mode."
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                viewModel.switchMode(if (isPaired) switchPin else "") { success, text ->
+                    onMessage(text)
+                    if (success) onDismiss()
+                }
+            }) { Text("Switch mode") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }

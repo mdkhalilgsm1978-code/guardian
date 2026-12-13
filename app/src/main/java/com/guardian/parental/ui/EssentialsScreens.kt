@@ -2,6 +2,7 @@ package com.guardian.parental.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -279,16 +280,31 @@ fun ChecklistTicks(items: Map<String, Boolean>?, updatedAtMillis: Long) {
         return
     }
     val done = ChecklistKeys.ITEMS.count { items[it.first] == true }
-    Text(
-        "Setup checklist: $done of ${ChecklistKeys.ITEMS.size} done" +
-            if (updatedAtMillis > 0L) {
-                " • updated " + com.guardian.core.logic.Format.relativeTime(
-                    updatedAtMillis, System.currentTimeMillis()
-                )
-            } else "",
-        fontWeight = FontWeight.SemiBold,
-        style = MaterialTheme.typography.bodySmall
-    )
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable { expanded = !expanded }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "Setup checklist: $done of ${ChecklistKeys.ITEMS.size} done" +
+                if (updatedAtMillis > 0L) {
+                    " • updated " + com.guardian.core.logic.Format.relativeTime(
+                        updatedAtMillis, System.currentTimeMillis()
+                    )
+                } else "",
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            if (expanded) "Hide" else "Show",
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+    if (!expanded) return
     Spacer(Modifier.height(6.dp))
     ChecklistKeys.ITEMS.forEach { (key, title, _) ->
         val ok = items[key] == true

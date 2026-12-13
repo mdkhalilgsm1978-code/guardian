@@ -33,6 +33,38 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val dao = GuardianDatabase.get(applicationContext).pendingSyncDao()
         var allSynced = true
         for (event in dao.all()) {
+            if (event.eventType == "CLOUD_DELETE") {
+                // Silent best-effort cloud cleanup retry. Only docs the
+                // signed-in parent owns are deleted; legacy docs with a
+                // missing/foreign ownerUid are dropped quietly (rules
+                // would deny them forever), never shown to the user.
+                val collection = event.payload.substringBefore('|')
+                val docId = event.payload.substringAfter('|', "")
+                val uid = gateway.currentUid()
+                val doc = if (docId.isBlank()) null
+                    else gateway.getDocument(collection, docId).getOrNull()
+                when {
+                    docId.isBlank() || doc == null || uid == null ||
+                        doc["ownerUid"] != uid -> dao.delete(event)
+                    else -> {
+                        val r = if (collection == "file_transfers") {
+                            gateway.deleteFileTransfer(docId)
+                        } else {
+                            gateway.deleteDocument(collection, docId)
+                        }
+                        if (r.isSuccess || event.attempts >= 5) {
+                            dao.delete(event)
+                        } else {
+                            allSynced = false
+                            dao.recordAttempt(
+                                event.id,
+                                r.exceptionOrNull()?.message ?: "Delete failed"
+                            )
+                        }
+                    }
+                }
+                continue
+            }
             val result = gateway.pushDocument(
                 "pending_sync_events", null,
                 mapOf(

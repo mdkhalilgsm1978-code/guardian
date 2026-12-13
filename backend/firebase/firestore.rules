@@ -22,6 +22,10 @@ rules_version = '2';
 //   the code again and auto-approves by writing device_links +
 //   device_pairs/{deviceId} and marking the code used.
 //
+// v1.4.1: rules unchanged (delete stays owner-only). Legacy docs with
+// a missing/foreign ownerUid cannot be deleted by the parent; the app
+// hides them locally and skips cloud delete silently.
+//
 // v1.4.0 Part D needs no new collections: the setup checklist rides in
 // device_status/{deviceId}.checklist, retention in
 // safety_rules/remote_config.retentionDays. The one rules change is

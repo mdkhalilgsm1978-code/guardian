@@ -112,6 +112,21 @@ interface AlertDao {
     @Query("SELECT COUNT(*) FROM safety_alerts WHERE remoteId = :remoteId AND remoteId != ''")
     suspend fun countByRemoteId(remoteId: String): Int
 
+    @Query("SELECT * FROM safety_alerts WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): SafetyAlert?
+
+    @Query("SELECT * FROM safety_alerts")
+    suspend fun getAll(): List<SafetyAlert>
+
+    @Query("UPDATE safety_alerts SET read = 1 WHERE remoteId = :remoteId AND remoteId != ''")
+    suspend fun markReadByRemoteId(remoteId: String)
+
+    @Query("DELETE FROM safety_alerts WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM safety_alerts")
+    suspend fun deleteAll()
+
     @Query("DELETE FROM safety_alerts WHERE createdAtMillis < :cutoffMillis")
     suspend fun deleteOlderThan(cutoffMillis: Long): Int
 }

@@ -822,6 +822,10 @@ fun NotificationsCenterScreen(viewModel: ParentViewModel, navigate: (String) -> 
         2 -> alerts.filter { !it.read }
         else -> alerts
     }
+    // Opening Notifications marks what is shown as read — permanently.
+    LaunchedEffect(alerts.map { it.id }) {
+        if (alerts.any { !it.read }) viewModel.markAllAlertsRead()
+    }
 
     Column(
         Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
@@ -833,11 +837,11 @@ fun NotificationsCenterScreen(viewModel: ParentViewModel, navigate: (String) -> 
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
-            if (alerts.any { !it.read }) {
-                TextButton(onClick = { viewModel.markAllAlertsRead() }) {
-                    Icon(Icons.Outlined.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
+            if (alerts.isNotEmpty()) {
+                TextButton(onClick = { viewModel.clearAllAlerts() }) {
+                    Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Mark all read")
+                    Text("Clear all")
                 }
             }
         }
@@ -903,6 +907,14 @@ fun NotificationsCenterScreen(viewModel: ParentViewModel, navigate: (String) -> 
                                 Spacer(Modifier.height(6.dp))
                                 Box(Modifier.size(9.dp)
                                     .background(GuardianBlue, CircleShape))
+                            }
+                            IconButton(onClick = { viewModel.deleteAlert(alert.id) }) {
+                                Icon(
+                                    Icons.Outlined.Delete,
+                                    contentDescription = "Delete notification",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                     }

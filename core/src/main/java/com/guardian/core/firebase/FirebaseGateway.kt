@@ -267,17 +267,25 @@ class FirebaseGateway(private val context: Context) {
         updateDocument("device_status", deviceId, data + ("ownerUid" to (currentOwnerUid() ?: "")))
             .map { deviceId }
 
-    suspend fun pushAlert(type: String, title: String, body: String): Result<String> =
-        pushDocument(
-            "notifications", null,
+    suspend fun pushAlert(
+        type: String, title: String, body: String,
+        alertId: String = java.util.UUID.randomUUID().toString(),
+        createdAtMillis: Long = System.currentTimeMillis()
+    ): Result<String> =
+        // Stable id = the local row's remoteId, so the listener on this
+        // same phone dedupes instead of inserting an unread copy.
+        updateDocument(
+            "notifications", alertId,
             mapOf(
                 "type" to type,
                 "title" to title,
                 "body" to body,
-                "createdAtMillis" to System.currentTimeMillis(),
+                "createdAtMillis" to createdAtMillis,
+                "isRead" to false,
+                "readAtMillis" to 0L,
                 "ownerUid" to (currentOwnerUid() ?: "")
             )
-        )
+        ).map { alertId }
 
     /** Merges fields into an existing document (creates it if missing). */
     suspend fun updateDocument(collection: String, documentId: String, data: Map<String, Any>): Result<Unit> {

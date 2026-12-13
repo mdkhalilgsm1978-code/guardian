@@ -91,6 +91,12 @@ class ChildViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "21:30")
     val pairedParentName = repository.preferences.pairedParentName
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** True only while actually linked to a parent (drives mode-switch lock). */
+    val isPaired = combine(
+        repository.preferences.pairedOwnerUid,
+        repository.preferences.pairedParentName
+    ) { ownerUid, parentName -> !ownerUid.isNullOrBlank() || !parentName.isNullOrBlank() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val sessionEmail = repository.preferences.sessionEmail
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val cloudSyncEnabled = repository.preferences.cloudSyncEnabled

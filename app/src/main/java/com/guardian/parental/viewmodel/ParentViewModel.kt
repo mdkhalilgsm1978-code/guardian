@@ -82,6 +82,9 @@ class ParentViewModel @Inject constructor(
     val firebaseStatus: String get() = repository.firebase.statusText
 
     val devices = repository.devices.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    /** Hidden duplicate/legacy device rows ("Clean old devices" button). */
+    val hiddenDeviceCount = repository.hiddenDeviceCount
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
     val alerts = repository.alerts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val commands = repository.commands.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val sharedFiles = repository.sharedFiles.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -278,6 +281,29 @@ class ParentViewModel @Inject constructor(
 
     init {
         refreshDevice()
+        // Active child must never stay on an offline duplicate when an
+        // online/newer device exists (v1.4.1 duplicate cleanup).
+        viewModelScope.launch {
+            combine(devices, activeDeviceId) { list, active -> list to active }
+                .collect { (list, active) ->
+                    val paired = list.filter { it.paired && !it.revoked }
+                    if (paired.isEmpty()) return@collect
+                    val now = System.currentTimeMillis()
+                    fun online(d: PairedDevice) = d.lastSyncMillis > 0 &&
+                        now - d.lastSyncMillis < 10 * 60 * 1000
+                    val current = paired.firstOrNull { it.deviceId == active }
+                    val best = paired.maxWithOrNull(
+                        compareBy<PairedDevice> { if (online(it)) 1 else 0 }
+                            .thenBy { it.lastSyncMillis }.thenBy { it.pairedAtMillis }
+                    ) ?: return@collect
+                    val shouldSwitch = current == null ||
+                        (!online(current) && online(best) &&
+                            best.deviceId != current.deviceId)
+                    if (shouldSwitch && active != best.deviceId) {
+                        repository.preferences.setActiveDeviceId(best.deviceId)
+                    }
+                }
+        }
         // Auto-delete old data on app open (throttled inside; the daily
         // WorkManager job is the backstop). Silent — report is in
         // Settings > Privacy and logcat.
@@ -1166,13 +1192,15 @@ class ParentViewModel @Inject constructor(
                 setOf(entry.fileId, entry.reference, entry.key)
             repository.preferences.setHiddenFolderIds(hidden)
             thumbnailCache.remove(entry.reference)
+            // Cloud delete is best-effort and silent: legacy transfers
+            // with a missing/foreign ownerUid are denied by the rules,
+            // so failures queue a quiet retry instead of showing a raw
+            // PERMISSION_DENIED banner. Local hide always succeeds.
             val result = repository.deleteFolderMedia(entry.reference)
-            _statusMessage.value = if (result.isSuccess) {
-                "Deleted \"${entry.name}\" from Folder."
-            } else {
-                "Hidden on this phone, but cloud delete failed: " +
-                    (result.exceptionOrNull()?.message ?: "unknown error")
+            if (result.isFailure && entry.fileId.isNotBlank()) {
+                repository.queueCloudDelete("file_transfers", entry.fileId)
             }
+            _statusMessage.value = "Deleted \"${entry.name}\" from Folder."
         }
     }
 
@@ -1194,6 +1222,14 @@ class ParentViewModel @Inject constructor(
 
     fun markAllAlertsRead() {
         viewModelScope.launch { repository.markAllAlertsRead() }
+    }
+
+    fun deleteAlert(id: Long) {
+        viewModelScope.launch { repository.deleteAlert(id) }
+    }
+
+    fun clearAllAlerts() {
+        viewModelScope.launch { repository.clearAllAlerts() }
     }
 
     // ---- Files ----
@@ -1257,7 +1293,29 @@ class ParentViewModel @Inject constructor(
     /** The device the parent UI is currently managing (active, else first paired). */
     fun activeDevice(): PairedDevice? {
         val paired = devices.value.filter { it.paired && !it.revoked }
-        return paired.firstOrNull { it.deviceId == activeDeviceId.value } ?: paired.firstOrNull()
+        val now = System.currentTimeMillis()
+        fun online(d: PairedDevice) = d.lastSyncMillis > 0 &&
+            now - d.lastSyncMillis < 10 * 60 * 1000
+        val current = paired.firstOrNull { it.deviceId == activeDeviceId.value }
+        if (current != null && (online(current) || paired.none { online(it) })) {
+            return current
+        }
+        return paired.maxWithOrNull(
+            compareBy<PairedDevice> { if (online(it)) 1 else 0 }
+                .thenBy { it.lastSyncMillis }.thenBy { it.pairedAtMillis }
+        ) ?: current
+    }
+
+    /** Removes hidden duplicate/legacy device rows (local + best-effort cloud). */
+    fun cleanOldDevices() {
+        viewModelScope.launch {
+            val cleaned = repository.cleanHiddenDevices()
+            _statusMessage.value = if (cleaned > 0) {
+                "Old duplicate devices cleaned."
+            } else {
+                "No old devices to clean."
+            }
+        }
     }
 
     fun unlinkDevice(device: PairedDevice) {

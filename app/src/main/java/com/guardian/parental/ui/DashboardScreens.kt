@@ -605,6 +605,7 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
     val pending by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
     val lastSync by viewModel.lastSyncMillis.collectAsStateWithLifecycle()
     val checklists by viewModel.deviceChecklists.collectAsStateWithLifecycle()
+    val hiddenCount by viewModel.hiddenDeviceCount.collectAsStateWithLifecycle()
     var deviceToUnlink by remember { mutableStateOf<PairedDevice?>(null) }
     var deviceToRevoke by remember { mutableStateOf<PairedDevice?>(null) }
 
@@ -630,6 +631,13 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             icon = Icons.Outlined.Link
         )
+        if (hiddenCount > 0) {
+            SecondaryButton(
+                text = "Clean old devices ($hiddenCount)",
+                onClick = { viewModel.cleanOldDevices() },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         if (devices.isEmpty()) {
             EmptyState(
                 "No devices yet",

@@ -3,6 +3,7 @@ package com.guardian.parental
 import android.app.Application
 import android.os.Build
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -112,14 +113,26 @@ class MainActivity : FragmentActivity() {
                             val viewModel: ChildViewModel = hiltViewModel()
                             ChildApp(viewModel)
                         }
-                        else -> ModeChooserScreen(
-                            onChoose = { mode ->
+                        else -> {
+                            val previousMode by preferences.previousAppMode
+                                .collectAsState(initial = null)
+                            ModeChooserScreen(
+                                previousMode = previousMode,
+                                onBack = previousMode?.let { prev ->
+                                    {
+                                        kotlinx.coroutines.MainScope().launch {
+                                            preferences.setAppMode(prev)
+                                        }
+                                    }
+                                },
+                                onChoose = { mode ->
                                 // Stored in DataStore; UI switches automatically.
-                                kotlinx.coroutines.MainScope().launch {
-                                    preferences.setAppMode(mode)
+                                    kotlinx.coroutines.MainScope().launch {
+                                        preferences.setAppMode(mode)
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }
@@ -128,7 +141,13 @@ class MainActivity : FragmentActivity() {
 }
 
 @Composable
-fun ModeChooserScreen(onChoose: (String) -> Unit) {
+fun ModeChooserScreen(
+    onChoose: (String) -> Unit,
+    previousMode: String? = null,
+    onBack: (() -> Unit)? = null
+) {
+    // System back returns to the previous mode instead of trapping here.
+    BackHandler(enabled = onBack != null) { onBack?.invoke() }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center,
@@ -166,6 +185,14 @@ fun ModeChooserScreen(onChoose: (String) -> Unit) {
                 Spacer(Modifier.height(14.dp))
                 StatusPill(text = "Visible & consent-based", color = GuardianColors.SecondaryBlue, showDot = true)
             }
+        }
+        if (onBack != null && previousMode != null) {
+            Spacer(Modifier.height(16.dp))
+            SecondaryButton(
+                text = "← Back to ${if (previousMode == "PARENT") "Parent" else "Child"} mode",
+                onClick = onBack,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         Spacer(Modifier.height(20.dp))
         SectionCard {

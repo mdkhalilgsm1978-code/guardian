@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -84,17 +85,96 @@ class GuardianRepository(
      * attempt invented a fresh deviceId — can still exist in Room; the
      * UI must never show the same physical phone twice.
      */
-    val devices: Flow<List<PairedDevice>> = database.pairedDeviceDao().observeAll()
-        .map { list ->
-            list.groupBy { it.deviceId }
-                .values.map { group ->
-                    group.maxWithOrNull(
-                        compareBy<PairedDevice> { it.lastSyncMillis }.thenBy { it.pairedAtMillis }
-                    )!!
+    /** Ids already queued for persistent auto-hide (avoid repeat writes). */
+    private val autoHideQueued = mutableSetOf<String>()
+
+    /**
+     * Visible devices: hidden ids removed, same-id rows merged, and
+     * legacy duplicates (same model + name as a newer/online device,
+     * themselves long-offline) auto-hidden persistently. Two genuinely
+     * different phones that are both recently online are both kept.
+     */
+    val devices: Flow<List<PairedDevice>> = combine(
+        database.pairedDeviceDao().observeAll(),
+        preferences.hiddenDeviceIds
+    ) { list, hidden ->
+        val visible = list.filter { it.deviceId !in hidden }
+            .groupBy { it.deviceId }
+            .values.map { group ->
+                group.maxWithOrNull(
+                    compareBy<PairedDevice> { it.lastSyncMillis }.thenBy { it.pairedAtMillis }
+                )!!
+            }
+        val now = System.currentTimeMillis()
+        fun online(d: PairedDevice) =
+            !d.revoked && d.lastSyncMillis > 0 && now - d.lastSyncMillis < 10 * 60 * 1000
+        val losers = mutableSetOf<String>()
+        visible.filter { it.model.isNotBlank() && it.deviceName.isNotBlank() }
+            .groupBy { it.model.trim().lowercase() + "|" + it.deviceName.trim().lowercase() }
+            .values.filter { it.size > 1 }
+            .forEach { group ->
+                val winner = group.maxWithOrNull(
+                    compareBy<PairedDevice> { if (online(it)) 1 else 0 }
+                        .thenBy { it.lastSyncMillis }.thenBy { it.pairedAtMillis }
+                )!!
+                group.filter { it.deviceId != winner.deviceId }.forEach { dup ->
+                    val longOffline = dup.lastSyncMillis <= 0 ||
+                        now - dup.lastSyncMillis > 60 * 60 * 1000
+                    val winnerFresher = online(winner) ||
+                        winner.lastSyncMillis > dup.lastSyncMillis + 60 * 60 * 1000 ||
+                        winner.pairedAtMillis > dup.pairedAtMillis
+                    if (longOffline && winnerFresher) losers += dup.deviceId
                 }
-                .sortedByDescending { it.pairedAtMillis }
+            }
+        val fresh = losers - autoHideQueued
+        if (fresh.isNotEmpty()) {
+            autoHideQueued += fresh
+            syncScope.launch {
+                runCatching { preferences.addHiddenDeviceIds(fresh) }
+            }
         }
-    val alerts: Flow<List<SafetyAlert>> = database.alertDao().observeAll()
+        visible.filter { it.deviceId !in losers }
+            .sortedWith(
+                compareByDescending<PairedDevice> { if (online(it)) 1 else 0 }
+                    .thenByDescending { it.lastSyncMillis }
+                    .thenByDescending { it.pairedAtMillis }
+            )
+    }
+
+    /** Hidden duplicate/legacy rows still in Room (for "Clean old devices"). */
+    val hiddenDeviceCount: Flow<Int> = combine(
+        database.pairedDeviceDao().observeAll(),
+        preferences.hiddenDeviceIds
+    ) { list, hidden -> list.count { it.deviceId in hidden } }
+    /**
+     * Alerts with read/deleted state that survives listener replays:
+     * deleted remoteIds never reappear, read remoteIds stay read even if
+     * the cloud update failed, and legacy duplicates (same alert inserted
+     * locally without remoteId + again from cloud) collapse to one row.
+     */
+    val alerts: Flow<List<SafetyAlert>> = combine(
+        database.alertDao().observeAll(),
+        preferences.readAlertIds,
+        preferences.deletedAlertIds
+    ) { list, readIds, deletedIds ->
+        list.filter { it.remoteId.isBlank() || it.remoteId !in deletedIds }
+            .map { if (it.remoteId in readIds && !it.read) it.copy(read = true) else it }
+            .groupBy { alert ->
+                if (alert.remoteId.isNotBlank()) "id:${alert.remoteId}"
+                else "legacy:${alert.type}|${alert.title}|${alert.body}|${alert.createdAtMillis / 120000}"
+            }
+            .values.map { group ->
+                // Prefer the cloud-linked row; read wins over unread.
+                group.sortedWith(
+                    compareByDescending<SafetyAlert> { it.remoteId.isNotBlank() }
+                        .thenByDescending { it.read }
+                        .thenByDescending { it.createdAtMillis }
+                ).first().let { winner ->
+                    if (group.any { it.read } && !winner.read) winner.copy(read = true) else winner
+                }
+            }
+            .sortedByDescending { it.createdAtMillis }
+    }
     val commands: Flow<List<RemoteCommand>> = database.remoteCommandDao().observeAll()
     val sharedFiles: Flow<List<SharedFile>> = database.sharedFileDao().observeAll()
     val safetyRules: Flow<List<SafetyRule>> = database.safetyRuleDao().observeAll()
@@ -171,7 +251,69 @@ class GuardianRepository(
         database.userAccountDao().updatePassword(email, hash, salt)
 
     suspend fun saveDevice(device: PairedDevice) = database.pairedDeviceDao().upsert(device)
-    suspend fun removeDevice(device: PairedDevice) = database.pairedDeviceDao().delete(device)
+
+    /**
+     * Removes a device on this phone, always: id goes into the persistent
+     * hidden set first (so cloud listeners can never resurrect it), the
+     * local row is deleted, and cloud cleanup is best-effort/silent.
+     * Never throws and never surfaces raw Firestore errors to the UI.
+     */
+    suspend fun removeDevice(device: PairedDevice) {
+        runCatching { preferences.addHiddenDeviceIds(setOf(device.deviceId)) }
+        runCatching { database.pairedDeviceDao().delete(device) }
+        runCatching { cloudRemoveDevice(device.deviceId) }
+    }
+
+    /** Deletes local rows for hidden duplicates; hidden ids stay hidden. */
+    suspend fun cleanHiddenDevices(): Int {
+        val hidden = preferences.hiddenDeviceIds.first()
+        if (hidden.isEmpty()) return 0
+        val rows = database.pairedDeviceDao().observeAll().first()
+            .filter { it.deviceId in hidden }
+        rows.forEach { row ->
+            runCatching { database.pairedDeviceDao().delete(row) }
+            runCatching { cloudRemoveDevice(row.deviceId) }
+        }
+        return rows.size
+    }
+
+    /** Queues a silent cloud-delete retry (drained by SyncWorker). */
+    suspend fun queueCloudDelete(collection: String, documentId: String) {
+        if (documentId.isBlank()) return
+        runCatching { queueSync("CLOUD_DELETE", "$collection|$documentId") }
+    }
+
+    /**
+     * Best-effort cloud cleanup for one device. Only documents the
+     * signed-in parent actually owns (ownerUid == uid) are touched:
+     * legacy docs with a missing/foreign ownerUid are exactly what the
+     * security rules deny (PERMISSION_DENIED), so they are skipped
+     * silently instead of erroring. Transient failures queue a retry.
+     */
+    private suspend fun cloudRemoveDevice(deviceId: String) {
+        if (!firebase.isConfigured) return
+        val uid = firebase.currentUid() ?: return
+        val pair = firebase.getDocument("device_pairs", deviceId).getOrNull()
+        if (pair != null && pair["ownerUid"] == uid) {
+            val childUid = (pair["childUid"] as? String)
+                ?: childUidByDeviceId[deviceId]
+            if (!childUid.isNullOrBlank()) {
+                val link = firebase.getDocument("device_links", childUid).getOrNull()
+                if (link != null && link["ownerUid"] == uid) {
+                    val r = firebase.deleteDocument("device_links", childUid)
+                    if (r.isFailure) queueCloudDelete("device_links", childUid)
+                }
+            }
+            val r = firebase.deleteDocument("device_pairs", deviceId)
+            if (r.isFailure) queueCloudDelete("device_pairs", deviceId)
+        }
+        // device_status may exist even without a pair doc.
+        val status = firebase.getDocument("device_status", deviceId).getOrNull()
+        if (status != null && status["ownerUid"] == uid) {
+            val r = firebase.deleteDocument("device_status", deviceId)
+            if (r.isFailure) queueCloudDelete("device_status", deviceId)
+        }
+    }
     suspend fun revokeDevice(deviceId: String) = database.pairedDeviceDao().revoke(deviceId)
 
     suspend fun recordLocation(record: LocationRecord) = database.locationDao().insert(record)
@@ -399,19 +541,71 @@ class GuardianRepository(
         database.messageDao().markRead(conversationId, myRole)
 
     suspend fun addAlert(type: String, title: String, body: String) {
+        // One stable id for the local row AND the cloud document, so the
+        // notifications listener dedupes instead of adding an unread copy.
+        val alertId = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
         database.alertDao().insert(
-            SafetyAlert(type = type, title = title, body = body, createdAtMillis = System.currentTimeMillis(), read = false)
+            SafetyAlert(
+                type = type, title = title, body = body,
+                createdAtMillis = now, read = false, remoteId = alertId
+            )
         )
-        if (firebase.pushAlert(type, title, body).isFailure) {
-            queueSync("ALERT", "$type|$title|$body")
+        if (firebase.pushAlert(type, title, body, alertId, now).isFailure) {
+            queueSync("ALERT", "$alertId|$now|$type|$title|$body")
         }
     }
 
     /** Public alias: stores the alert locally and pushes it to the cloud. */
     suspend fun pushAlertPublic(type: String, title: String, body: String) = addAlert(type, title, body)
 
-    suspend fun markAlertRead(id: Long) = database.alertDao().markRead(id)
-    suspend fun markAllAlertsRead() = database.alertDao().markAllRead()
+    suspend fun markAlertRead(id: Long) {
+        val alert = database.alertDao().getById(id)
+        database.alertDao().markRead(id)
+        val remoteId = alert?.remoteId.orEmpty()
+        if (remoteId.isNotBlank()) {
+            // Persist locally first (listener can never resurrect unread),
+            // then sync the read flag to cloud best-effort.
+            preferences.addReadAlertIds(listOf(remoteId))
+            firebase.updateDocument(
+                "notifications", remoteId,
+                mapOf("isRead" to true, "readAtMillis" to System.currentTimeMillis())
+            )
+        }
+    }
+
+    suspend fun markAllAlertsRead() {
+        val all = database.alertDao().getAll()
+        database.alertDao().markAllRead()
+        val remoteIds = all.map { it.remoteId }.filter { it.isNotBlank() }.distinct()
+        if (remoteIds.isNotEmpty()) {
+            preferences.addReadAlertIds(remoteIds)
+            remoteIds.forEach { remoteId ->
+                firebase.updateDocument(
+                    "notifications", remoteId,
+                    mapOf("isRead" to true, "readAtMillis" to System.currentTimeMillis())
+                )
+            }
+        }
+    }
+
+    /** Delete one notification: gone locally for good, cloud best-effort. */
+    suspend fun deleteAlert(id: Long) {
+        val alert = database.alertDao().getById(id) ?: return
+        val remoteId = alert.remoteId
+        if (remoteId.isNotBlank()) preferences.addDeletedAlertIds(listOf(remoteId))
+        database.alertDao().deleteById(id)
+        if (remoteId.isNotBlank()) firebase.deleteDocument("notifications", remoteId)
+    }
+
+    /** Clear all notifications: none of them ever come back. */
+    suspend fun clearAllAlerts() {
+        val remoteIds = database.alertDao().getAll()
+            .map { it.remoteId }.filter { it.isNotBlank() }.distinct()
+        if (remoteIds.isNotEmpty()) preferences.addDeletedAlertIds(remoteIds)
+        database.alertDao().deleteAll()
+        remoteIds.forEach { firebase.deleteDocument("notifications", it) }
+    }
 
     /**
      * Creates a remote command in Pending state. It is only ever shown as
@@ -879,24 +1073,33 @@ class GuardianRepository(
      * uid are looked up in device_pairs first.
      */
     suspend fun revokeDeviceAndLink(deviceId: String) {
-        database.pairedDeviceDao().revoke(deviceId)
-        if (!firebase.isConfigured || firebase.currentUid() == null) return
+        runCatching { database.pairedDeviceDao().revoke(deviceId) }
+        if (!firebase.isConfigured) return
+        val uid = firebase.currentUid() ?: return
+        // Only touch docs this parent owns; legacy missing/foreign
+        // ownerUid docs are denied by rules and skipped silently.
         var childUid = childUidByDeviceId[deviceId]
-        if (childUid.isNullOrBlank()) {
-            val pair = firebase.getDocument("device_pairs", deviceId).getOrNull()
-            childUid = pair?.get("childUid") as? String
-        }
+        val pair = firebase.getDocument("device_pairs", deviceId).getOrNull()
+        if (pair != null && pair["ownerUid"] != uid) return
+        if (childUid.isNullOrBlank()) childUid = pair?.get("childUid") as? String
         val now = System.currentTimeMillis()
         if (!childUid.isNullOrBlank()) {
-            firebase.updateDocument(
-                "device_links", childUid,
-                mapOf("active" to false, "updatedAtMillis" to now)
-            )
+            val link = firebase.getDocument("device_links", childUid).getOrNull()
+            if (link != null && link["ownerUid"] == uid) {
+                val r = firebase.updateDocument(
+                    "device_links", childUid,
+                    mapOf("active" to false, "updatedAtMillis" to now)
+                )
+                if (r.isFailure) queueCloudDelete("device_links", childUid)
+            }
         }
-        firebase.updateDocument(
-            "device_pairs", deviceId,
-            mapOf("revoked" to true, "paired" to false, "revokedAtMillis" to now)
-        )
+        if (pair != null) {
+            val r = firebase.updateDocument(
+                "device_pairs", deviceId,
+                mapOf("revoked" to true, "paired" to false, "revokedAtMillis" to now)
+            )
+            if (r.isFailure) queueCloudDelete("device_pairs", deviceId)
+        }
     }
 
     // ---- Parent-only child settings + disconnect code ----
@@ -1093,7 +1296,9 @@ class GuardianRepository(
             // stable deviceId, so this can never create duplicates).
             firebase.listenOwned("device_pairs") { docs ->
                 syncScope.launch {
+                    val hiddenIds = preferences.hiddenDeviceIds.first()
                     docs.forEach { (deviceId, data) ->
+                        if (deviceId in hiddenIds) return@forEach
                         val childUid = data.str("childUid", "")
                         if (childUid.isNotBlank()) childUidByDeviceId[deviceId] = childUid
                         val existing = database.pairedDeviceDao().find(deviceId)
@@ -1233,7 +1438,11 @@ class GuardianRepository(
 
         firebase.listenOwned("notifications") { docs ->
             syncScope.launch {
+                val readIds = preferences.readAlertIds.first()
+                val deletedIds = preferences.deletedAlertIds.first()
                 docs.forEach { (remoteId, data) ->
+                    if (remoteId in deletedIds) return@forEach
+                    val cloudRead = data["isRead"] == true || remoteId in readIds
                     if (database.alertDao().countByRemoteId(remoteId) == 0) {
                         database.alertDao().insert(
                             SafetyAlert(
@@ -1241,10 +1450,12 @@ class GuardianRepository(
                                 title = data.str("title", "Guardian alert"),
                                 body = data.str("body", ""),
                                 createdAtMillis = data.long("createdAtMillis"),
-                                read = false,
+                                read = cloudRead,
                                 remoteId = remoteId
                             )
                         )
+                    } else if (cloudRead) {
+                        database.alertDao().markReadByRemoteId(remoteId)
                     }
                 }
             }
@@ -1293,7 +1504,9 @@ class GuardianRepository(
                         }
                     }
                     val deviceId = data.str("deviceId", remoteId)
-                    if (deviceId.isNotBlank()) {
+                    if (deviceId.isNotBlank() &&
+                        deviceId !in preferences.hiddenDeviceIds.first()
+                    ) {
                         val existing = database.pairedDeviceDao().find(deviceId)
                         database.pairedDeviceDao().upsert(
                             PairedDevice(
