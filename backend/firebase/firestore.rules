@@ -67,8 +67,8 @@ service cloud.firestore {
       allow delete: if isOwner(resource.data);
     }
 
-    // Gallery metadata/thumbnails. Originals move via Firebase Storage only
-    // for items the parent explicitly requests and the child uploads.
+    // Gallery metadata/thumbnails. Originals move via chunked Firestore
+    // file_transfers (below) only for items the parent explicitly requests.
     match /gallery_items/{docId} {
       allow read: if isOwner(resource.data);
       allow create, update: if isOwner(request.resource.data);
@@ -124,6 +124,22 @@ service cloud.firestore {
         allow read: if signedIn();
         allow create: if isOwner(request.resource.data);
         allow update, delete: if isOwner(resource.data);
+      }
+    }
+
+    // Chunked file transfer (voice/screenshot/photo/video/gallery) through
+    // Firestore — Firebase Storage is NOT required (it needs Blaze billing).
+    // Metadata doc carries ownerUid; chunks check the parent doc's owner.
+    match /file_transfers/{fileId} {
+      allow read, delete: if isOwner(resource.data);
+      allow create: if isOwner(request.resource.data);
+      allow update: if isOwner(resource.data)
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+
+      match /chunks/{chunkId} {
+        allow read, write: if signedIn()
+          && get(/databases/$(database)/documents/file_transfers/$(fileId)).data.ownerUid
+             == request.auth.uid;
       }
     }
 

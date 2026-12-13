@@ -60,27 +60,30 @@ relevant) for the security rules.
 
 ## Notes
 - Never commit service-account keys or other private credentials.
-- `google-services.json` itself is not a secret, but this repo keeps it out of
-  git so each owner uses their own project.
+- `google-services.json` is not a secret and is committed (`app/`,
+  `app-parent/`, `app-child/`) so CI can build; each owner should still use
+  their own Firebase project.
 - Call media / screen-share frame transport additionally needs a WebRTC
   signalling channel (Firestore `sharing_sessions` is reserved for this) and a
   TURN server for production use.
 
-## 7. v1.2.0: enable Storage + republish rules (required for new features)
+## 7. v1.2.0: republish Firestore rules (Storage NOT required)
 
-Screenshot/photo/video/gallery downloads, voice messages and screen-share
-frames use **Firebase Storage**:
+Screenshot/photo/video/gallery downloads and voice messages transfer as
+base64 chunks through Firestore (`file_transfers/{id}` + `chunks`
+subcollection), and screen-share frames are a base64 field on the
+`sharing_sessions` doc. **Firebase Storage is not used and the paid Blaze
+plan is not needed.** File cap: **8 MB per file** (photos/screenshots are
+compressed to ~2 MB first); larger videos/gallery files fail with a clear
+in-app message.
 
-1. Firebase console → **Build → Storage → Get started** (production mode,
-   same region as Firestore if offered).
-2. **Storage → Rules**: paste `backend/firebase/storage.rules` → Publish.
-3. **Firestore Database → Rules**: paste the updated
+1. **Firestore Database → Rules**: paste the updated
    `backend/firebase/firestore.rules` (adds `gallery_items`, `synced_apps`,
-   `calls` + ICE candidate subcollections) → Publish.
-
-Without step 1, uploads fail with a clear in-app message telling you to
-enable Storage; everything else keeps working.
-
+   `calls` + ICE candidate subcollections, `file_transfers` + `chunks`)
+   → Publish.
+2. `app/google-services.json` is committed to the repo (Firebase Android
+   config is not a secret; data is protected by Auth + Firestore rules),
+   so CI builds work without extra secrets.
 
 ## 8. Background connection & FCM wake-up (v1.2.0)
 

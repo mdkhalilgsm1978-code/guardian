@@ -793,10 +793,10 @@ class ChildViewModel @Inject constructor(
             report(command, "Failed", resultText = "Invalid gallery item id.")
             return
         }
-        if (sizeBytes > 100L * 1024 * 1024) {
+        if (sizeBytes > 8L * 1024 * 1024) {
             report(
                 command, "Failed",
-                resultText = "\"$displayName\" is larger than 100 MB, so it was not uploaded. " +
+                resultText = "\"$displayName\" is larger than 8 MB. Without Firebase Storage (Blaze billing), files transfer through Firestore with an 8 MB limit, so it was not uploaded. " +
                     "Ask your child to share it another way."
             )
             return
@@ -812,10 +812,10 @@ class ChildViewModel @Inject constructor(
             report(command, "Failed", resultText = "Could not read \"$displayName\" on child device.")
             return
         }
-        if (file.length() > 100L * 1024 * 1024) {
+        if (file.length() > 8L * 1024 * 1024) {
             report(
                 command, "Failed",
-                resultText = "\"$displayName\" is larger than 100 MB, so it was not uploaded."
+                resultText = "\"$displayName\" is larger than 8 MB. Without Firebase Storage (Blaze billing), files transfer through Firestore with an 8 MB limit, so it was not uploaded."
             )
             return
         }
@@ -882,6 +882,32 @@ class ChildViewModel @Inject constructor(
         }
     }
 
+    /** Decodes, scales (max 1600px) and JPEG-compresses an image to <= [maxBytes]. */
+    private fun compressImageToJpeg(source: File, maxBytes: Long): File? {
+        return try {
+            val bitmap = android.graphics.BitmapFactory.decodeFile(source.absolutePath) ?: return null
+            var scaled = bitmap
+            if (bitmap.width > 1600) {
+                val h = (1600f * bitmap.height / bitmap.width).toInt().coerceAtLeast(1)
+                scaled = android.graphics.Bitmap.createScaledBitmap(bitmap, 1600, h, true)
+            }
+            var quality = 85
+            var out = java.io.ByteArrayOutputStream()
+            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
+            while (out.size() > maxBytes && quality > 30) {
+                quality -= 15
+                out = java.io.ByteArrayOutputStream()
+                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
+            }
+            val dir = File(appContext.cacheDir, "captures").apply { mkdirs() }
+            val target = File(dir, "photo-${System.currentTimeMillis()}.jpg")
+            target.writeBytes(out.toByteArray())
+            target
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /** Uploads an approved photo/video capture and reports the command result. */
     fun uploadCapture(command: RemoteCommand, file: File, mimeType: String) {
         viewModelScope.launch {
@@ -892,8 +918,39 @@ class ChildViewModel @Inject constructor(
                     return@launch
                 }
                 val safeName = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                // No Storage/Blaze: files transfer through Firestore, 8 MB cap.
+                // Photos are compressed to ~2 MB; videos over 8 MB fail clearly.
+                val isVideo = mimeType.startsWith("video/")
+                if (isVideo && file.length() > 8L * 1024 * 1024) {
+                    report(
+                        command, "Failed",
+                        resultText = "Video is larger than 8 MB. Without Firebase Storage " +
+                            "(Blaze billing), Guardian transfers files through Firestore " +
+                            "with an 8 MB limit, so this video was not sent. " +
+                            "Record a shorter video and try again."
+                    )
+                    _statusMessage.value = "Video too large (over 8 MB) — not sent."
+                    return@launch
+                }
+                val uploadFile: File
+                val uploadMime: String
+                if (!isVideo && mimeType.startsWith("image/")) {
+                    val compressed = withContext(Dispatchers.IO) {
+                        compressImageToJpeg(file, 2L * 1024 * 1024)
+                    }
+                    if (compressed != null) {
+                        uploadFile = compressed
+                        uploadMime = "image/jpeg"
+                    } else {
+                        uploadFile = file
+                        uploadMime = mimeType
+                    }
+                } else {
+                    uploadFile = file
+                    uploadMime = mimeType
+                }
                 val uploaded = repository.firebase.uploadFile(
-                    "captures/${System.currentTimeMillis()}-$safeName", file, mimeType
+                    "captures/${System.currentTimeMillis()}-${uploadFile.name}", uploadFile, uploadMime
                 )
                 val url = uploaded.getOrNull()
                 if (url != null) {

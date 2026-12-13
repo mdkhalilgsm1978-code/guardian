@@ -196,9 +196,10 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         },
                         style = MaterialTheme.typography.bodySmall
                     )
-                    if (item.sizeBytes > 100L * 1024 * 1024) {
+                    if (item.sizeBytes > 8L * 1024 * 1024) {
                         Text(
-                            "This file is over 100 MB, so the child device will refuse the upload.",
+                            "This file is over 8 MB. Without Firebase Storage (Blaze billing), " +
+                            "files transfer through Firestore with an 8 MB limit, so it cannot be downloaded this way.",
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall
                         )

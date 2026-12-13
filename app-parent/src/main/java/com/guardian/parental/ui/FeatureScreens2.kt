@@ -120,7 +120,7 @@ fun FilesScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
         ) {
             Text(
                 "Only files you explicitly select with Android's file picker are added. " +
-                    "Guardian never scans private photos or files. Cloud upload/download activates with Firebase Storage configuration.",
+                    "Guardian never scans private photos or files. Requested files transfer through Firestore (no Firebase Storage / Blaze billing needed), up to 8 MB per file.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (error != null) ErrorState(error!!)
@@ -210,15 +210,23 @@ fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     // Local UI only: a request was sent. "Active" comes solely from the child.
     var requested by remember { mutableStateOf(false) }
-    val active = frame?.active == true && !frame?.frameUrl.isNullOrBlank()
+    val active = frame?.active == true && (!frame?.frameUrl.isNullOrBlank() || !frame?.frameBase64.isNullOrBlank())
 
     val bitmap by produceState<Bitmap?>(null, frame?.frameUrl, frame?.updatedAtMillis, active) {
         val current = frame
         value = if (active && current != null) {
-            val separator = if (current.frameUrl.contains("?")) "&" else "?"
-            DeviceActions.loadBitmapFromUrl(
-                "${current.frameUrl}${separator}t=${current.updatedAtMillis}"
-            )
+            when {
+                current.frameBase64.isNotBlank() ->
+                    DeviceActions.decodeBase64Bitmap(current.frameBase64)
+                current.frameUrl.startsWith("firestore://") ->
+                    viewModel.loadResultBitmap(current.frameUrl)
+                else -> {
+                    val separator = if (current.frameUrl.contains("?")) "&" else "?"
+                    DeviceActions.loadBitmapFromUrl(
+                        "${current.frameUrl}${separator}t=${current.updatedAtMillis}"
+                    )
+                }
+            }
         } else {
             null
         }
@@ -764,7 +772,7 @@ private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewMode
         }
         if (isImageResult) {
             val bitmap by produceState<Bitmap?>(null, command.resultUrl) {
-                value = DeviceActions.loadBitmapFromUrl(command.resultUrl)
+                value = viewModel.loadResultBitmap(command.resultUrl)
             }
             val preview = bitmap
             if (preview != null) {

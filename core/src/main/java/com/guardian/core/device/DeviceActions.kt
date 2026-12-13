@@ -311,35 +311,50 @@ object DeviceActions {
 
     // ---- Downloads / remote bitmap ----
 
-    /** Downloads [url] into the public Downloads folder. Returns a status message. */
-    suspend fun downloadToDownloads(context: Context, url: String, displayName: String, mimeType: String): String =
-        withContext(Dispatchers.IO) {
-            try {
+    /** Downloads an https [url] into the public Downloads folder. */
+    suspend fun downloadToDownloads(context: Context, url: String, displayName: String, mimeType: String): String {
+        val bytes = try {
+            withContext(Dispatchers.IO) {
                 val connection = URL(url).openConnection() as HttpURLConnection
                 connection.connectTimeout = 15000
                 connection.readTimeout = 60000
-                val bytes = connection.inputStream.use { it.readBytes() }
-                val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val values = ContentValues().apply {
-                        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
-                        put(MediaStore.Downloads.MIME_TYPE, mimeType)
-                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                    }
-                    val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                        ?: return@withContext "Could not create the download file."
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        ?: return@withContext "Could not write the download file."
-                } else {
-                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    dir.mkdirs()
-                    File(dir, safeName).writeBytes(bytes)
-                }
-                "Saved $safeName to Downloads."
-            } catch (e: Exception) {
-                "Download failed: ${e.message}"
+                connection.inputStream.use { it.readBytes() }
             }
+        } catch (e: Exception) {
+            return "Download failed: ${e.message}"
         }
+        return downloadBytesToDownloads(context, bytes, displayName, mimeType)
+    }
+
+    /** Saves already-downloaded [bytes] into the public Downloads folder. */
+    suspend fun downloadBytesToDownloads(
+        context: Context,
+        bytes: ByteArray,
+        displayName: String,
+        mimeType: String
+    ): String = withContext(Dispatchers.IO) {
+        try {
+            val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                    put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return@withContext "Could not create the download file."
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: return@withContext "Could not write the download file."
+            } else {
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                dir.mkdirs()
+                File(dir, safeName).writeBytes(bytes)
+            }
+            "Saved $safeName to Downloads."
+        } catch (e: Exception) {
+            "Download failed: ${e.message}"
+        }
+    }
 
     suspend fun loadBitmapFromUrl(url: String): Bitmap? = withContext(Dispatchers.IO) {
         try {

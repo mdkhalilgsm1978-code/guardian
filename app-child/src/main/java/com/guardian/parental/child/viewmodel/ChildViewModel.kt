@@ -720,10 +720,10 @@ class ChildViewModel @Inject constructor(
             report(command, "Failed", resultText = "Invalid gallery item id.")
             return
         }
-        if (sizeBytes > 100L * 1024 * 1024) {
+        if (sizeBytes > 8L * 1024 * 1024) {
             report(
                 command, "Failed",
-                resultText = "\"$displayName\" is larger than 100 MB, so it was not uploaded. " +
+                resultText = "\"$displayName\" is larger than 8 MB. Without Firebase Storage (Blaze billing), files transfer through Firestore with an 8 MB limit, so it was not uploaded. " +
                     "Ask your child to share it another way."
             )
             return
@@ -739,10 +739,10 @@ class ChildViewModel @Inject constructor(
             report(command, "Failed", resultText = "Could not read \"$displayName\" on child device.")
             return
         }
-        if (file.length() > 100L * 1024 * 1024) {
+        if (file.length() > 8L * 1024 * 1024) {
             report(
                 command, "Failed",
-                resultText = "\"$displayName\" is larger than 100 MB, so it was not uploaded."
+                resultText = "\"$displayName\" is larger than 8 MB. Without Firebase Storage (Blaze billing), files transfer through Firestore with an 8 MB limit, so it was not uploaded."
             )
             return
         }

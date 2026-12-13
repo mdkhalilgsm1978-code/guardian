@@ -16,6 +16,7 @@ import java.util.UUID
 /** Latest near-live screen-share frame published by the child device. */
 data class SharingFrame(
     val frameUrl: String,
+    val frameBase64: String = "",
     val active: Boolean,
     val deviceId: String,
     val updatedAtMillis: Long
@@ -119,7 +120,7 @@ class GuardianRepository(
     }
 
     /**
-     * Sends a voice message: uploads the recording to Firebase Storage, then
+     * Sends a voice message: transfers the recording through Firestore chunks (no Storage/Blaze), then
      * publishes a VOICE message document the other app receives live.
      * Returns a human-readable status.
      */
@@ -157,6 +158,74 @@ class GuardianRepository(
         val remoteId = pushed.getOrNull()
         if (remoteId != null) database.messageDao().markSyncedRemote(id, remoteId)
         return if (remoteId != null) "Voice message sent." else "Voice uploaded but message sync failed."
+    }
+
+    /**
+     * Resolves a media reference to bytes: "firestore://file_transfers/<id>"
+     * (chunked Firestore transfer, no Storage/Blaze) or a legacy https:// URL.
+     */
+    suspend fun resolveMediaBytes(reference: String): Result<ByteArray> {
+        if (firebase.isFirestoreReference(reference)) return firebase.resolveFileBytes(reference)
+        if (reference.startsWith("http://") || reference.startsWith("https://")) {
+            return try {
+                val bytes = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    val connection = java.net.URL(reference).openConnection()
+                        as java.net.HttpURLConnection
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 60000
+                    connection.inputStream.use { it.readBytes() }
+                }
+                Result.success(bytes)
+            } catch (e: Exception) {
+                Result.failure(IllegalStateException("Download failed: ${e.message}"))
+            }
+        }
+        return Result.failure(IllegalStateException("Unknown media reference."))
+    }
+
+    /** Resolves a media reference into a cache file for playback/preview. */
+    suspend fun resolveMediaToCacheFile(
+        context: android.content.Context,
+        reference: String,
+        suggestedName: String
+    ): Result<File> {
+        if (firebase.isFirestoreReference(reference)) {
+            return firebase.resolveToCacheFile(reference, suggestedName)
+        }
+        val bytes = resolveMediaBytes(reference).getOrElse { return Result.failure(it) }
+        return try {
+            val dir = File(context.cacheDir, "file_transfers").apply { mkdirs() }
+            val safeName = suggestedName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .ifBlank { "transfer.bin" }
+            val file = File(dir, safeName)
+            file.writeBytes(bytes)
+            Result.success(file)
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Could not save downloaded file: ${e.message}"))
+        }
+    }
+
+    /** Loads a bitmap from a firestore:// reference or https:// URL. */
+    suspend fun loadMediaBitmap(reference: String): android.graphics.Bitmap? {
+        val bytes = resolveMediaBytes(reference).getOrNull() ?: return null
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
+    }
+
+    /** Downloads a media reference into the public Downloads folder. */
+    suspend fun downloadMediaToDownloads(
+        context: android.content.Context,
+        reference: String,
+        displayName: String,
+        mimeType: String
+    ): String {
+        val bytes = resolveMediaBytes(reference).getOrElse {
+            return it.message ?: "Download failed."
+        }
+        return com.guardian.core.device.DeviceActions.downloadBytesToDownloads(
+            context, bytes, displayName, mimeType
+        )
     }
 
     suspend fun markMessagesRead(conversationId: String, myRole: String) =
@@ -458,6 +527,7 @@ class GuardianRepository(
             _sharingFrame.value = latest?.let { (_, data) ->
                 SharingFrame(
                     frameUrl = data.str("frameUrl", ""),
+                    frameBase64 = data.str("frameBase64", ""),
                     active = data["active"] as? Boolean ?: false,
                     deviceId = data.str("deviceId", ""),
                     updatedAtMillis = data.long("updatedAtMillis")

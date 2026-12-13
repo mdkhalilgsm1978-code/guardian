@@ -70,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guardian.core.data.GuardianMessage
 import com.guardian.core.data.GuardianRepository
 import com.guardian.core.data.VaultItem
+import com.guardian.core.firebase.FirebaseGateway
 import com.guardian.core.designsystem.ConfirmationDialog
 import com.guardian.core.designsystem.EmptyState
 import com.guardian.core.designsystem.ErrorState
@@ -473,6 +474,8 @@ fun MessagesScreen(
     var recordingError by remember { mutableStateOf<String?>(null) }
     var playingUrl by remember { mutableStateOf<String?>(null) }
     var player by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
+    val playScope = rememberCoroutineScope()
+    val firebaseGateway = remember(context) { FirebaseGateway(context) }
 
     fun stopPlayer() {
         try { player?.stop() } catch (e: Exception) { }
@@ -581,9 +584,27 @@ fun MessagesScreen(
                                                 stopPlayer()
                                             } else {
                                                 stopPlayer()
+                                                playScope.launch {
+                                                    // firestore:// refs resolve to a cache file first;
+                                                    // legacy https:// URLs play directly.
+                                                    val source = if (firebaseGateway.isFirestoreReference(message.mediaUrl)) {
+                                                        val resolved = firebaseGateway.resolveToCacheFile(
+                                                            message.mediaUrl,
+                                                            "voice-${message.sentAtMillis}.m4a"
+                                                        )
+                                                        val file = resolved.getOrNull()
+                                                        if (file == null) {
+                                                            recordingError = resolved.exceptionOrNull()?.message
+                                                                ?: "Could not download voice message."
+                                                            return@launch
+                                                        }
+                                                        file.absolutePath
+                                                    } else {
+                                                        message.mediaUrl
+                                                    }
                                                 try {
                                                     val mediaPlayer = android.media.MediaPlayer()
-                                                    mediaPlayer.setDataSource(message.mediaUrl)
+                                                    mediaPlayer.setDataSource(source)
                                                     mediaPlayer.setOnPreparedListener { it.start() }
                                                     mediaPlayer.setOnCompletionListener { stopPlayer() }
                                                     mediaPlayer.setOnErrorListener { _, _, _ ->
@@ -595,6 +616,7 @@ fun MessagesScreen(
                                                     playingUrl = message.mediaUrl
                                                 } catch (e: Exception) {
                                                     recordingError = "Could not play voice message: ${e.message}"
+                                                }
                                                 }
                                             }
                                         },

@@ -8,8 +8,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.messaging.FirebaseMessaging
-import com.google.firebase.storage.FirebaseStorage
-import com.google.firebase.storage.StorageMetadata
+import android.util.Base64
 import java.io.File
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -263,49 +262,169 @@ class FirebaseGateway(private val context: Context) {
     }
 
     /**
-     * Uploads bytes to Firebase Storage and returns the download URL.
-     * Fails with a clear message when Storage is not enabled in the console.
+     * File transfer WITHOUT Firebase Storage (which needs the paid Blaze
+     * plan): bytes are split into base64 chunks of at most ~667 KB each
+     * (500 KB raw) under file_transfers/{fileId}/chunks/{index}, with a
+     * metadata document file_transfers/{fileId}. Returns a reference string
+     * "firestore://file_transfers/<fileId>" that [resolveFileBytes] and
+     * [resolveToCacheFile] turn back into bytes/a file. Files are capped at
+     * [MAX_TRANSFER_BYTES] (8 MB) — larger videos/gallery files fail with a
+     * clear message instead of silently breaking.
      */
     suspend fun uploadBytes(path: String, bytes: ByteArray, contentType: String): Result<String> {
         if (!isConfigured) return notConfigured()
         val uid = currentUid() ?: return Result.failure(
             IllegalStateException("Not signed in to Firebase. Sign in with the parent account first.")
         )
-        return try {
-            val reference = FirebaseStorage.getInstance().reference.child("users/$uid/$path")
-            val metadata = StorageMetadata.Builder().setContentType(contentType).build()
-            reference.putBytes(bytes, metadata).awaitTask()
-            val url = reference.downloadUrl.awaitTask()
-            Result.success(url.toString())
-        } catch (e: Exception) {
-            Result.failure(
+        if (bytes.isEmpty()) {
+            return Result.failure(IllegalStateException("Nothing to upload (empty file)."))
+        }
+        if (bytes.size > MAX_TRANSFER_BYTES) {
+            val mb = bytes.size / (1024.0 * 1024.0)
+            return Result.failure(
                 IllegalStateException(
-                    "Upload failed (${e.message}). If this keeps happening, enable " +
-                        "Firebase Storage in the Firebase console (Build > Storage > Get started)."
+                    "File is %.1f MB. Without Firebase Storage (Blaze billing), ".format(mb) +
+                        "Guardian transfers files through Firestore with an 8 MB limit, " +
+                        "so this file was not sent. Videos/gallery files over 8 MB " +
+                        "need to be shared another way."
                 )
             )
+        }
+        return try {
+            val db = FirebaseFirestore.getInstance()
+            val doc = db.collection("file_transfers").document()
+            val chunkCount = (bytes.size + CHUNK_RAW_BYTES - 1) / CHUNK_RAW_BYTES
+            val name = path.substringAfterLast('/').ifBlank { "file" }
+            // Metadata first: chunk security rules check the parent doc owner.
+            doc.set(
+                mapOf(
+                    "ownerUid" to uid,
+                    "name" to name,
+                    "path" to path,
+                    "mime" to contentType,
+                    "size" to bytes.size.toLong(),
+                    "chunkCount" to chunkCount.toLong(),
+                    "complete" to false,
+                    "createdAtMillis" to System.currentTimeMillis()
+                )
+            ).awaitTask()
+            var index = 0
+            var offset = 0
+            while (offset < bytes.size) {
+                val end = minOf(offset + CHUNK_RAW_BYTES, bytes.size)
+                val chunk = bytes.copyOfRange(offset, end)
+                doc.collection("chunks").document("%05d".format(index)).set(
+                    mapOf(
+                        "index" to index.toLong(),
+                        "data" to Base64.encodeToString(chunk, Base64.NO_WRAP)
+                    )
+                ).awaitTask()
+                index++
+                offset = end
+            }
+            doc.set(mapOf("complete" to true), SetOptions.merge()).awaitTask()
+            Result.success("firestore://file_transfers/${doc.id}")
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Upload failed: ${e.message}"))
         }
     }
 
     suspend fun uploadFile(path: String, file: File, contentType: String): Result<String> {
-        if (!isConfigured) return notConfigured()
-        val uid = currentUid() ?: return Result.failure(
-            IllegalStateException("Not signed in to Firebase. Sign in with the parent account first.")
-        )
-        return try {
-            val reference = FirebaseStorage.getInstance().reference.child("users/$uid/$path")
-            val metadata = StorageMetadata.Builder().setContentType(contentType).build()
-            reference.putFile(android.net.Uri.fromFile(file), metadata).awaitTask()
-            val url = reference.downloadUrl.awaitTask()
-            Result.success(url.toString())
-        } catch (e: Exception) {
-            Result.failure(
+        if (!file.exists() || file.length() == 0L) {
+            return Result.failure(IllegalStateException("Nothing to upload (file missing or empty)."))
+        }
+        if (file.length() > MAX_TRANSFER_BYTES) {
+            val mb = file.length() / (1024.0 * 1024.0)
+            return Result.failure(
                 IllegalStateException(
-                    "Upload failed (${e.message}). If this keeps happening, enable " +
-                        "Firebase Storage in the Firebase console (Build > Storage > Get started)."
+                    "File is %.1f MB. Without Firebase Storage (Blaze billing), ".format(mb) +
+                        "Guardian transfers files through Firestore with an 8 MB limit, " +
+                        "so this file was not sent. Videos/gallery files over 8 MB " +
+                        "need to be shared another way."
                 )
             )
         }
+        return try {
+            uploadBytes(path, file.readBytes(), contentType)
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Upload failed: ${e.message}"))
+        }
+    }
+
+    fun isFirestoreReference(reference: String): Boolean =
+        reference.startsWith("firestore://file_transfers/")
+
+    /**
+     * Resolves a "firestore://file_transfers/<id>" reference back to bytes by
+     * fetching metadata + chunks and reassembling them in index order.
+     */
+    suspend fun resolveFileBytes(reference: String): Result<ByteArray> {
+        if (!isConfigured) return notConfigured()
+        if (!isFirestoreReference(reference)) {
+            return Result.failure(IllegalStateException("Not a Firestore file reference: $reference"))
+        }
+        val fileId = reference.removePrefix("firestore://file_transfers/")
+            .substringBefore('/').substringBefore('?')
+        if (fileId.isBlank()) {
+            return Result.failure(IllegalStateException("Missing file id in reference."))
+        }
+        return try {
+            val db = FirebaseFirestore.getInstance()
+            val docRef = db.collection("file_transfers").document(fileId)
+            val meta = docRef.get().awaitTask()
+            if (!meta.exists()) {
+                return Result.failure(IllegalStateException("Transferred file not found (it may have been deleted)."))
+            }
+            val expectedChunks = (meta.getLong("chunkCount") ?: 0L).toInt()
+            val expectedSize = meta.getLong("size") ?: 0L
+            val snapshot = docRef.collection("chunks").get().awaitTask()
+            val chunks = snapshot.documents
+                .map { (it.getLong("index") ?: -1L).toInt() to (it.getString("data") ?: "") }
+                .sortedBy { it.first }
+            if (expectedChunks > 0 && chunks.size != expectedChunks) {
+                return Result.failure(
+                    IllegalStateException(
+                        "File transfer is incomplete (${chunks.size}/$expectedChunks parts). " +
+                            "Ask the other device to send it again."
+                    )
+                )
+            }
+            val out = java.io.ByteArrayOutputStream()
+            for ((_, data) in chunks) {
+                out.write(Base64.decode(data, Base64.DEFAULT))
+            }
+            val bytes = out.toByteArray()
+            if (expectedSize > 0 && bytes.size.toLong() != expectedSize) {
+                return Result.failure(
+                    IllegalStateException("File transfer is corrupted (size mismatch). Ask the other device to send it again.")
+                )
+            }
+            Result.success(bytes)
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Download failed: ${e.message}"))
+        }
+    }
+
+    /** Resolves a reference into a cache file (for playback/preview). */
+    suspend fun resolveToCacheFile(reference: String, suggestedName: String): Result<File> {
+        val bytes = resolveFileBytes(reference).getOrElse { return Result.failure(it) }
+        return try {
+            val dir = File(context.cacheDir, "file_transfers").apply { mkdirs() }
+            val safeName = suggestedName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .ifBlank { "transfer.bin" }
+            val file = File(dir, safeName)
+            file.writeBytes(bytes)
+            Result.success(file)
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException("Could not save downloaded file: ${e.message}"))
+        }
+    }
+
+    companion object {
+        /** Raw bytes per chunk; base64 stays under ~667 KB per Firestore doc. */
+        const val CHUNK_RAW_BYTES = 500_000
+        /** Hard cap for Firestore file transfer (no Blaze/Storage needed). */
+        const val MAX_TRANSFER_BYTES = 8 * 1024 * 1024
     }
 
     fun currentEmail(): String? =

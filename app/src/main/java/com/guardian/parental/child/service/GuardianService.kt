@@ -438,10 +438,10 @@ class GuardianService : Service() {
         when {
             mediaStoreId == null ->
                 report(command, "Failed", resultText = "Gallery item was not specified.")
-            sizeBytes > 100L * 1024 * 1024 ->
+            sizeBytes > 8L * 1024 * 1024 ->
                 report(
                     command, "Failed",
-                    resultText = "File is larger than 100 MB and was not uploaded. " +
+                    resultText = "File is larger than 8 MB. Without Firebase Storage (Blaze billing), files transfer through Firestore with an 8 MB limit, so it was not uploaded. " +
                         "Ask the child to share it another way."
                 )
             !DeviceActions.hasMediaPermission(this) ->

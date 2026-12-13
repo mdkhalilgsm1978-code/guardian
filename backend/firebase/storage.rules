@@ -1,10 +1,11 @@
 rules_version = '2';
 
-// Guardian Firebase Storage rules (v1.2.0).
-// Files live under users/{uid}/... and only that signed-in user (the parent
-// account, used by both apps) can read/write them. Publish in the Firebase
-// console: Build > Storage > Rules. Storage must be enabled first
-// (Build > Storage > Get started).
+// NOT REQUIRED since v1.2.0: Guardian transfers files (voice messages,
+// screenshots, photos/videos, gallery downloads) as base64 chunks through
+// Firestore (file_transfers collection), because Firebase Storage requires
+// the paid Blaze plan. Screen-share frames are a base64 field on the
+// sharing_sessions doc. These rules are kept only in case an owner later
+// enables Storage themselves; nothing in the app uses it.
 
 service firebase.storage {
   match /b/{bucket}/o {

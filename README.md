@@ -12,6 +12,13 @@ the shipped app is `:app`.)
 Both share a `:core` library (design system, Room database, security, device
 providers, pairing, sync, Firebase gateway).
 
+**No Firebase Storage / Blaze billing needed:** voice messages, screenshots,
+photos/videos and gallery downloads transfer as base64 chunks through
+Firestore (`file_transfers`, 8 MB cap per file; photos/screenshots compressed
+to ~2 MB), and screen-share frames ride in the `sharing_sessions` doc.
+Republish `backend/firebase/firestore.rules` in the Firebase console after
+updating (see docs/FIREBASE_SETUP.md).
+
 > **No stealth features.** Guardian has no hidden camera/microphone
 > activation, no silent screen capture, no notification interception, and no
 > deceptive disguises. Location and screen sharing are off by default, need

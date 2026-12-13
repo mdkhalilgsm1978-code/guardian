@@ -659,14 +659,15 @@ class ParentViewModel @Inject constructor(
 
     fun requestGalleryDownload(item: GalleryItem) {
         viewModelScope.launch {
-            val tooLarge = item.sizeBytes > 100L * 1024 * 1024
+            val tooLarge = item.sizeBytes > 8L * 1024 * 1024
             sendCommandNow(
                 "GALLERY_DOWNLOAD",
                 "${item.mediaStoreId}|${if (item.isVideo) 1 else 0}|${item.displayName}|" +
                     "${item.mimeType}|${item.sizeBytes}",
                 if (tooLarge) {
-                    "\"${item.displayName}\" is over 100 MB, so the child device will refuse " +
-                        "this download. The request was still sent."
+                    "\"${item.displayName}\" is over 8 MB. Without Firebase Storage " +
+                        "(Blaze billing), files transfer through Firestore with an 8 MB " +
+                        "limit, so the child device will refuse this download."
                 } else {
                     "Download requested for \"${item.displayName}\". The child device must " +
                         "approve it; when the upload finishes it appears in Remote commands " +
@@ -680,9 +681,13 @@ class ParentViewModel @Inject constructor(
     fun downloadResult(url: String, displayName: String, mimeType: String) {
         viewModelScope.launch {
             _statusMessage.value = "Downloading $displayName…"
-            _statusMessage.value = DeviceActions.downloadToDownloads(appContext, url, displayName, mimeType)
+            _statusMessage.value = repository.downloadMediaToDownloads(appContext, url, displayName, mimeType)
         }
     }
+
+    /** Loads a screenshot/photo result bitmap from a firestore:// or https:// reference. */
+    suspend fun loadResultBitmap(reference: String): android.graphics.Bitmap? =
+        repository.loadMediaBitmap(reference)
 
     fun sendVoice(file: File, durationSec: Int) {
         viewModelScope.launch {

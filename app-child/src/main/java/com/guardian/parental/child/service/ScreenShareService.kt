@@ -40,8 +40,8 @@ import java.io.ByteArrayOutputStream
  * Started ONLY after the child accepts Android's MediaProjection permission
  * dialog (for sharing, after also approving the parent's request in the
  * app). Shows a persistent foreground notification with a Stop action.
- * Sharing uploads a JPEG frame about every 700ms to Firebase Storage and
- * updates the sharing_sessions doc — the parent sees a near-live preview
+ * Sharing writes a JPEG frame about every 700ms as base64 into the
+ * sharing_sessions Firestore doc (no Firebase Storage / Blaze needed) — the parent sees a near-live preview
  * (about 1 fps), labelled honestly. Screenshot mode captures ONE frame,
  * uploads it, reports the command result, and stops.
  */
@@ -193,18 +193,29 @@ class ScreenShareService : Service() {
         uploading = true
         try {
             val repo = repository()
-            val out = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 55, out)
-            val uploaded = repo.firebase.uploadBytes(
-                "screen-share/current-frame.jpg", out.toByteArray(), "image/jpeg"
-            )
-            val url = uploaded.getOrNull() ?: return
+            // Single Firestore doc field (frameBase64), overwritten each frame.
+            // Scale to max 720px wide and keep base64 well under the 1 MB doc limit.
+            var scaled = bitmap
+            if (bitmap.width > 720) {
+                val h = (720f * bitmap.height / bitmap.width).toInt().coerceAtLeast(1)
+                scaled = Bitmap.createScaledBitmap(bitmap, 720, h, true)
+            }
+            var quality = 55
+            var out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            while (out.size() > 650_000 && quality > 25) {
+                quality -= 15
+                out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            }
+            val frameBase64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
             val id = deviceId()
             repo.firebase.pushDocument(
                 "sharing_sessions", "current",
                 mapOf(
                     "deviceId" to id,
-                    "frameUrl" to url,
+                    "frameUrl" to "",
+                    "frameBase64" to frameBase64,
                     "active" to true,
                     "updatedAtMillis" to System.currentTimeMillis(),
                     "ownerUid" to (repo.firebase.currentUid() ?: "")
@@ -227,8 +238,20 @@ class ScreenShareService : Service() {
                 )
                 return
             }
-            val out = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
+            // Compress (scale + quality steps) to at most ~2 MB for Firestore transfer.
+            var scaled = bitmap
+            if (bitmap.width > 1600) {
+                val h = (1600f * bitmap.height / bitmap.width).toInt().coerceAtLeast(1)
+                scaled = Bitmap.createScaledBitmap(bitmap, 1600, h, true)
+            }
+            var quality = 80
+            var out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            while (out.size() > 2 * 1024 * 1024 && quality > 30) {
+                quality -= 15
+                out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            }
             val uploaded = repo.firebase.uploadBytes(
                 "screenshots/screenshot-${System.currentTimeMillis()}.jpg",
                 out.toByteArray(), "image/jpeg"
