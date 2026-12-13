@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
@@ -57,6 +58,7 @@ import com.guardian.core.designsystem.GuardianColors
 import com.guardian.core.designsystem.GuardianLogo
 import com.guardian.core.designsystem.LocationCard
 import com.guardian.core.designsystem.PremiumButton
+import com.guardian.core.designsystem.SecondaryButton
 import com.guardian.core.designsystem.SectionCard
 import com.guardian.core.designsystem.StatCard
 import com.guardian.core.logic.Format
@@ -87,6 +89,7 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
     val pending by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
     val sessionName by viewModel.sessionName.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val remoteToggles by viewModel.remoteToggles.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         viewModel.refreshDevice()
@@ -207,6 +210,103 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
             onClick = { navigate(Routes.LOCATION) }
         )
 
+        Text("Quick actions on child device", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+        SectionCard {
+            Text(
+                "Every action is visible on the child device and needs its approval there. " +
+                    "Results (screenshot, photo, video) appear in Remote commands history.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SecondaryButton(
+                    text = "Flashlight on",
+                    onClick = { viewModel.flashlight(true) },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = "Flashlight off",
+                    onClick = { viewModel.flashlight(false) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SecondaryButton(
+                    text = "Screenshot",
+                    onClick = { viewModel.requestScreenshot() },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = "Photo",
+                    onClick = { viewModel.requestPhoto() },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SecondaryButton(
+                    text = "Video",
+                    onClick = { viewModel.requestVideo() },
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(
+                    text = "Gallery",
+                    onClick = { navigate(Routes.GALLERY) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Text("Child remote features", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+        SectionCard {
+            Text(
+                "Standing consent toggles set on the child device. Only the child device " +
+                    "can change them; when auto-approve is off, each request must be " +
+                    "approved on the child's phone.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(8.dp))
+            if (remoteToggles.isEmpty()) {
+                Text(
+                    "Toggle status unknown. Open Guardian Child once to sync toggle status.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                listOf(
+                    "remotePaused" to "Remote features paused",
+                    "autoScreenshot" to "Auto-approve screenshots",
+                    "autoPhotoVideo" to "Auto-approve photo/video",
+                    "gallerySharing" to "Gallery sharing",
+                    "flashlightControl" to "Flashlight control",
+                    "openAppControl" to "Open-app control",
+                    "screenShareAuto" to "Auto-approve screen sharing",
+                    "callAutoAnswer" to "Auto-answer calls"
+                ).forEach { (key, label) ->
+                    val on = remoteToggles[key] == true
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(label, Modifier.weight(1f))
+                        Text(
+                            if (on) "On" else "Off",
+                            color = if (on) {
+                                if (key == "remotePaused") GuardianColors.Danger
+                                else GuardianColors.Success
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+            }
+        }
+
         Text("Safety tools", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
         FeatureGrid(
             items = listOf(
@@ -218,7 +318,8 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                 FeatureItem("Files", Icons.Filled.Folder) { navigate(Routes.FILES) },
                 FeatureItem("Screen share", Icons.Filled.Visibility) { navigate(Routes.SCREEN_SHARE) },
                 FeatureItem("Call", Icons.Filled.Call) { navigate(Routes.CALL) },
-                FeatureItem("Vault", Icons.Filled.Lock) { navigate(Routes.VAULT) }
+                FeatureItem("Vault", Icons.Filled.Lock) { navigate(Routes.VAULT) },
+                FeatureItem("Gallery", Icons.Filled.PhotoLibrary) { navigate(Routes.GALLERY) }
             )
         )
         Text(

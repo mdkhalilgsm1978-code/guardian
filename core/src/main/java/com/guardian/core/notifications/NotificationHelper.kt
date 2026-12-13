@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import android.app.Notification
 import com.guardian.core.R
 
 /** Guardian's own notifications only. Never intercepts other apps' notifications. */
@@ -15,6 +16,8 @@ object NotificationHelper {
     const val CHANNEL_ALERTS = "guardian_alerts"
     const val CHANNEL_SYNC = "guardian_sync"
     const val CHANNEL_SHARING = "guardian_sharing"
+    /** Minimal, silent channel for the background-connection foreground service. */
+    const val CHANNEL_BACKGROUND = "guardian_background"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -32,6 +35,14 @@ object NotificationHelper {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_SHARING, "Active sharing", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "Shown while location or screen sharing is active"
+            }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_BACKGROUND, "Background connection", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "Minimal silent notification while Guardian stays connected in the background"
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
             }
         )
     }
@@ -58,6 +69,46 @@ object NotificationHelper {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
         } catch (e: SecurityException) {
             // POST_NOTIFICATIONS not granted; alert is still stored in Room.
+        }
+    }
+
+    /**
+     * Full-screen intent notification: wakes the screen and opens Guardian
+     * for approval/incoming-call UI. Used only for parent requests that need
+     * the child to see/approve something (call, screenshot, photo, video,
+     * screen share). On Android 14+ the user may need to allow full-screen
+     * notifications for Guardian in Settings; otherwise it degrades to a
+     * high-priority heads-up notification.
+     */
+    fun showFullScreenAlert(context: Context, title: String, body: String) {
+        ensureChannels(context)
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?: return
+        launchIntent.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+        )
+        val notificationId = (System.currentTimeMillis() % 100000).toInt() + 5000
+        val pendingIntent = PendingIntent.getActivity(
+            context, notificationId, launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_stat_guardian)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(pendingIntent)
+            .setFullScreenIntent(pendingIntent, true)
+            .setAutoCancel(true)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+        } catch (e: SecurityException) {
+            // POST_NOTIFICATIONS not granted.
         }
     }
 }

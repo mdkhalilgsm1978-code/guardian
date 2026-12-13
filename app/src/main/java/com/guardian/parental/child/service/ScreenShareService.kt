@@ -1,0 +1,367 @@
+package com.guardian.parental.child.service
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.IBinder
+import android.util.DisplayMetrics
+import android.view.WindowManager
+import androidx.core.app.NotificationCompat
+import com.guardian.core.data.GuardianDatabase
+import com.guardian.core.data.GuardianPreferences
+import com.guardian.core.data.GuardianRepository
+import com.guardian.core.firebase.FirebaseGateway
+import com.guardian.core.notifications.NotificationHelper
+import com.guardian.parental.child.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+
+/**
+ * Consent-based screen sharing + one-shot screenshot capture.
+ *
+ * Started ONLY after the child accepts Android's MediaProjection permission
+ * dialog (for sharing, after also approving the parent's request in the
+ * app). Shows a persistent foreground notification with a Stop action.
+ * Sharing uploads a JPEG frame about every 700ms to Firebase Storage and
+ * updates the sharing_sessions doc — the parent sees a near-live preview
+ * (about 1 fps), labelled honestly. Screenshot mode captures ONE frame,
+ * uploads it, reports the command result, and stops.
+ */
+class ScreenShareService : Service() {
+
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var lastFrameAtMillis = 0L
+    private var uploading = false
+    private var screenshotCommandRemoteId: String = ""
+    private var screenshotDone = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            scope.launch { publishSessionActive(false) }
+            stopSharing()
+            return START_NOT_STICKY
+        }
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
+        val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA)
+        }
+        screenshotCommandRemoteId = intent?.getStringExtra(EXTRA_SCREENSHOT_COMMAND) ?: ""
+        screenshotDone = false
+        if (resultCode == 0 || data == null) {
+            if (screenshotCommandRemoteId.isNotBlank()) {
+                scope.launch {
+                    repository().reportCommandResult(
+                        screenshotCommandRemoteId, "Failed",
+                        resultText = "Screenshot permission was not granted on the child device."
+                    )
+                }
+            }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        NotificationHelper.ensureChannels(this)
+        startForeground(NOTIFICATION_ID, buildNotification())
+
+        val projectionManager =
+            getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val projection = projectionManager.getMediaProjection(resultCode, data)
+        mediaProjection = projection
+        projection.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                stopSharing()
+            }
+        }, null)
+
+        val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(metrics)
+        val fullWidth = metrics.widthPixels.coerceAtLeast(320)
+        val fullHeight = metrics.heightPixels.coerceAtLeast(480)
+        // Capture at most 720px wide to keep frame uploads small/fast.
+        val scale = (720f / fullWidth).coerceAtMost(1f)
+        val width = (fullWidth * scale).toInt().coerceAtLeast(320)
+        val height = (fullHeight * scale).toInt().coerceAtLeast(480)
+        val density = metrics.densityDpi
+
+        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        imageReader = reader
+        reader.setOnImageAvailableListener({ available ->
+            val image = try {
+                available.acquireLatestImage()
+            } catch (e: Exception) {
+                null
+            } ?: return@setOnImageAvailableListener
+            try {
+                _framesCaptured.value += 1
+                val now = System.currentTimeMillis()
+                val isScreenshot = screenshotCommandRemoteId.isNotBlank()
+                if (isScreenshot) {
+                    if (!screenshotDone) {
+                        screenshotDone = true
+                        val bitmap = imageToBitmap(image, width, height)
+                        image.close()
+                        scope.launch { uploadScreenshot(bitmap) }
+                    } else {
+                        image.close()
+                    }
+                } else if (now - lastFrameAtMillis >= 700 && !uploading) {
+                    lastFrameAtMillis = now
+                    val bitmap = imageToBitmap(image, width, height)
+                    image.close()
+                    scope.launch { uploadFrame(bitmap) }
+                } else {
+                    image.close()
+                }
+            } catch (e: Exception) {
+                try { image.close() } catch (ignored: Exception) { }
+            }
+        }, null)
+
+        virtualDisplay = projection.createVirtualDisplay(
+            "GuardianScreenShare",
+            width,
+            height,
+            density,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            reader.surface,
+            null,
+            null
+        )
+        _isSharing.value = screenshotCommandRemoteId.isBlank()
+        return START_NOT_STICKY
+    }
+
+    private fun imageToBitmap(image: Image, width: Int, height: Int): Bitmap? {
+        return try {
+            val plane = image.planes[0]
+            val buffer = plane.buffer
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            val rowPadding = rowStride - pixelStride * width
+            val bitmapWidth = width + rowPadding / pixelStride
+            val bitmap = Bitmap.createBitmap(bitmapWidth, height, Bitmap.Config.ARGB_8888)
+            bitmap.copyPixelsFromBuffer(buffer)
+            if (bitmapWidth != width) {
+                Bitmap.createBitmap(bitmap, 0, 0, width, height)
+            } else {
+                bitmap
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun repository(): GuardianRepository = GuardianRepository(
+        GuardianDatabase.get(this),
+        GuardianPreferences(this),
+        FirebaseGateway(this)
+    )
+
+    private suspend fun deviceId(): String =
+        GuardianPreferences(this).deviceId.first() ?: "child-device"
+
+    private suspend fun uploadFrame(bitmap: Bitmap?) {
+        if (bitmap == null || uploading) return
+        uploading = true
+        try {
+            val repo = repository()
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 55, out)
+            val uploaded = repo.firebase.uploadBytes(
+                "screen-share/current-frame.jpg", out.toByteArray(), "image/jpeg"
+            )
+            val url = uploaded.getOrNull() ?: return
+            val id = deviceId()
+            repo.firebase.pushDocument(
+                "sharing_sessions", "current",
+                mapOf(
+                    "deviceId" to id,
+                    "frameUrl" to url,
+                    "active" to true,
+                    "updatedAtMillis" to System.currentTimeMillis(),
+                    "ownerUid" to (repo.firebase.currentUid() ?: "")
+                )
+            )
+        } catch (e: Exception) {
+            // Frame dropped; next frame retries. Session stays visible/stoppable.
+        } finally {
+            uploading = false
+        }
+    }
+
+    private suspend fun uploadScreenshot(bitmap: Bitmap?) {
+        val repo = repository()
+        try {
+            if (bitmap == null) {
+                repo.reportCommandResult(
+                    screenshotCommandRemoteId, "Failed",
+                    resultText = "Could not capture the screen on the child device."
+                )
+                return
+            }
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
+            val uploaded = repo.firebase.uploadBytes(
+                "screenshots/screenshot-${System.currentTimeMillis()}.jpg",
+                out.toByteArray(), "image/jpeg"
+            )
+            val url = uploaded.getOrNull()
+            if (url != null) {
+                repo.reportCommandResult(
+                    screenshotCommandRemoteId, "Completed",
+                    resultUrl = url,
+                    resultText = "Screenshot taken with child approval."
+                )
+                NotificationHelper.showAlert(
+                    this, "Screenshot sent",
+                    "The screenshot you approved was sent to your parent."
+                )
+            } else {
+                repo.reportCommandResult(
+                    screenshotCommandRemoteId, "Failed",
+                    resultText = uploaded.exceptionOrNull()?.message ?: "Screenshot upload failed."
+                )
+            }
+        } finally {
+            stopSharing()
+        }
+    }
+
+    private suspend fun publishSessionActive(active: Boolean) {
+        try {
+            val repo = repository()
+            repo.firebase.updateDocument(
+                "sharing_sessions", "current",
+                mapOf(
+                    "active" to active,
+                    "updatedAtMillis" to System.currentTimeMillis(),
+                    "ownerUid" to (repo.firebase.currentUid() ?: "")
+                )
+            )
+        } catch (e: Exception) {
+            // Best effort.
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = PendingIntent.getService(
+            this, 1,
+            Intent(this, ScreenShareService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val isScreenshot = screenshotCommandRemoteId.isNotBlank()
+        return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_SHARING)
+            .setSmallIcon(com.guardian.core.R.drawable.ic_stat_guardian)
+            .setContentTitle(
+                if (isScreenshot) "Guardian is taking the screenshot you approved"
+                else "Guardian screen sharing is ON"
+            )
+            .setContentText(
+                if (isScreenshot) "One screenshot will be sent to your parent."
+                else "Your screen is being shared with your parent. Tap Stop to end."
+            )
+            .setContentIntent(openIntent)
+            .addAction(0, "Stop sharing", stopIntent)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+    }
+
+    private fun stopSharing() {
+        if (_isSharing.value) {
+            scope.launch { publishSessionActive(false) }
+        }
+        _isSharing.value = false
+        try { virtualDisplay?.release() } catch (e: Exception) { }
+        virtualDisplay = null
+        try { imageReader?.close() } catch (e: Exception) { }
+        imageReader = null
+        try { mediaProjection?.stop() } catch (e: Exception) { }
+        mediaProjection = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        _isSharing.value = false
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_STOP = "com.guardian.parental.child.STOP_SCREEN_SHARE"
+        const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_RESULT_DATA = "result_data"
+        const val EXTRA_SCREENSHOT_COMMAND = "screenshot_command_remote_id"
+        private const val NOTIFICATION_ID = 4201
+
+        private val _isSharing = MutableStateFlow(false)
+        val isSharing: StateFlow<Boolean> = _isSharing.asStateFlow()
+
+        private val _framesCaptured = MutableStateFlow(0)
+        val framesCaptured: StateFlow<Int> = _framesCaptured.asStateFlow()
+
+        fun start(context: Context, resultCode: Int, data: Intent) {
+            val intent = Intent(context, ScreenShareService::class.java).apply {
+                putExtra(EXTRA_RESULT_CODE, resultCode)
+                putExtra(EXTRA_RESULT_DATA, data)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun startScreenshot(context: Context, resultCode: Int, data: Intent, commandRemoteId: String) {
+            val intent = Intent(context, ScreenShareService::class.java).apply {
+                putExtra(EXTRA_RESULT_CODE, resultCode)
+                putExtra(EXTRA_RESULT_DATA, data)
+                putExtra(EXTRA_SCREENSHOT_COMMAND, commandRemoteId)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun stop(context: Context) {
+            context.startService(
+                Intent(context, ScreenShareService::class.java).setAction(ACTION_STOP)
+            )
+        }
+    }
+}

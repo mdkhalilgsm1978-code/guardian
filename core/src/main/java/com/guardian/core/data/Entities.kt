@@ -31,6 +31,7 @@ data class PairedDevice(
 @Entity(tableName = "location_records")
 data class LocationRecord(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val remoteId: String = "",
     val deviceId: String,
     val latitude: Double,
     val longitude: Double,
@@ -58,7 +59,11 @@ data class GuardianMessage(
     val body: String,
     val sentAtMillis: Long,
     val read: Boolean,
-    val synced: Boolean
+    val synced: Boolean,
+    val remoteId: String = "",
+    val type: String = "TEXT", // TEXT or VOICE
+    val mediaUrl: String = "",
+    val durationSec: Int = 0
 )
 
 @Entity(tableName = "safety_alerts")
@@ -68,7 +73,8 @@ data class SafetyAlert(
     val title: String,
     val body: String,
     val createdAtMillis: Long,
-    val read: Boolean
+    val read: Boolean,
+    val remoteId: String = ""
 )
 
 @Entity(tableName = "remote_commands")
@@ -79,7 +85,10 @@ data class RemoteCommand(
     val payload: String,
     val status: String, // Pending, Processing, Completed, Failed
     val createdAtMillis: Long,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val remoteId: String = "",
+    val resultUrl: String = "",
+    val resultText: String = ""
 )
 
 @Entity(tableName = "shared_files")
@@ -120,4 +129,32 @@ data class VaultItem(
     val encryptedPath: String,
     val sizeBytes: Long,
     val addedAtMillis: Long
+)
+
+/** Metadata for one photo/video on the child device, synced only after the
+ * child grants media permission and taps "Share gallery index". The original
+ * file is uploaded only when the parent requests that specific item. */
+@Entity(tableName = "gallery_items")
+data class GalleryItem(
+    @PrimaryKey val remoteId: String, // "<deviceId>:<mediaStoreId>"
+    val deviceId: String,
+    val mediaStoreId: Long,
+    val displayName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val dateAddedMillis: Long,
+    val durationMillis: Long,
+    val isVideo: Boolean,
+    val thumbnailBase64: String,
+    val updatedAtMillis: Long
+)
+
+/** One launcher app on the child device, synced so the parent can ask the
+ * child device to open it (visibly, with a notification). */
+@Entity(tableName = "synced_apps")
+data class SyncedApp(
+    @PrimaryKey val packageName: String,
+    val label: String,
+    val deviceId: String,
+    val updatedAtMillis: Long
 )

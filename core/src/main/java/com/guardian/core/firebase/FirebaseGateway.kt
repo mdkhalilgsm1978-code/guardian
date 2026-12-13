@@ -5,7 +5,12 @@ import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageMetadata
+import java.io.File
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -13,11 +18,10 @@ import kotlin.coroutines.resumeWithException
 /**
  * Thin, guarded Firebase layer.
  *
- * Guardian ships without a google-services.json (that file belongs to the
- * project owner's Firebase project — see docs/FIREBASE_SETUP.md). Until it is
- * added, [isConfigured] is false, every call returns a failure Result with a
- * clear message, and the app works fully in local/offline mode. We never call
- * FirebaseAuth.getInstance() etc. when unconfigured.
+ * Configured via google-services.json (see docs/FIREBASE_SETUP.md). When it
+ * is absent, [isConfigured] is false, every call returns a failure Result
+ * with a clear message, and the app works in local/offline mode. We never
+ * call FirebaseAuth.getInstance() etc. when unconfigured.
  */
 class FirebaseGateway(private val context: Context) {
 
@@ -117,7 +121,16 @@ class FirebaseGateway(private val context: Context) {
         }
     }
 
-    suspend fun pushMessage(conversationId: String, senderRole: String, senderName: String, body: String): Result<String> =
+    suspend fun pushMessage(
+        conversationId: String,
+        senderRole: String,
+        senderName: String,
+        body: String,
+        type: String = "TEXT",
+        mediaUrl: String = "",
+        durationSec: Int = 0,
+        sentAtMillis: Long = System.currentTimeMillis()
+    ): Result<String> =
         pushDocument(
             "guardian_messages", null,
             mapOf(
@@ -125,7 +138,10 @@ class FirebaseGateway(private val context: Context) {
                 "senderRole" to senderRole,
                 "senderName" to senderName,
                 "body" to body,
-                "sentAtMillis" to System.currentTimeMillis(),
+                "type" to type,
+                "mediaUrl" to mediaUrl,
+                "durationSec" to durationSec,
+                "sentAtMillis" to sentAtMillis,
                 "ownerUid" to (currentUid() ?: "")
             )
         )
@@ -138,7 +154,10 @@ class FirebaseGateway(private val context: Context) {
                 "type" to type,
                 "payload" to payload,
                 "status" to "Pending",
+                "resultUrl" to "",
+                "resultText" to "",
                 "createdAtMillis" to System.currentTimeMillis(),
+                "updatedAtMillis" to System.currentTimeMillis(),
                 "ownerUid" to (currentUid() ?: "")
             )
         )
@@ -157,6 +176,148 @@ class FirebaseGateway(private val context: Context) {
                 "ownerUid" to (currentUid() ?: "")
             )
         )
+
+    /** Merges fields into an existing document (creates it if missing). */
+    suspend fun updateDocument(collection: String, documentId: String, data: Map<String, Any>): Result<Unit> {
+        if (!isConfigured) return notConfigured()
+        return try {
+            FirebaseFirestore.getInstance().collection(collection).document(documentId)
+                .set(data, SetOptions.merge()).awaitTask()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Live listener for all documents in [collection] owned by the signed-in
+     * user. Both apps sign in with the SAME parent account, so ownerUid
+     * matches on both sides. Returns null when not configured/signed out.
+     */
+    fun listenOwned(
+        collection: String,
+        onDocs: (List<Pair<String, Map<String, Any?>>>) -> Unit
+    ): ListenerRegistration? {
+        if (!isConfigured) return null
+        val uid = currentUid() ?: return null
+        return try {
+            FirebaseFirestore.getInstance().collection(collection)
+                .whereEqualTo("ownerUid", uid)
+                .addSnapshotListener { snapshot, _ ->
+                    if (snapshot == null) return@addSnapshotListener
+                    onDocs(snapshot.documents.map { it.id to (it.data ?: emptyMap()) })
+                }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun listenDocument(
+        collection: String,
+        documentId: String,
+        onDoc: (Map<String, Any?>?) -> Unit
+    ): ListenerRegistration? {
+        if (!isConfigured) return null
+        return try {
+            FirebaseFirestore.getInstance().collection(collection).document(documentId)
+                .addSnapshotListener { snapshot, _ -> onDoc(snapshot?.data) }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun listenSubcollection(
+        collection: String,
+        documentId: String,
+        subcollection: String,
+        onDocs: (List<Pair<String, Map<String, Any?>>>) -> Unit
+    ): ListenerRegistration? {
+        if (!isConfigured) return null
+        return try {
+            FirebaseFirestore.getInstance().collection(collection).document(documentId)
+                .collection(subcollection)
+                .addSnapshotListener { snapshot, _ ->
+                    if (snapshot == null) return@addSnapshotListener
+                    onDocs(snapshot.documents.map { it.id to (it.data ?: emptyMap()) })
+                }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    suspend fun pushSubDocument(
+        collection: String,
+        documentId: String,
+        subcollection: String,
+        data: Map<String, Any>
+    ): Result<String> {
+        if (!isConfigured) return notConfigured()
+        return try {
+            val reference = FirebaseFirestore.getInstance().collection(collection)
+                .document(documentId).collection(subcollection).document()
+            reference.set(data).awaitTask()
+            Result.success(reference.id)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Uploads bytes to Firebase Storage and returns the download URL.
+     * Fails with a clear message when Storage is not enabled in the console.
+     */
+    suspend fun uploadBytes(path: String, bytes: ByteArray, contentType: String): Result<String> {
+        if (!isConfigured) return notConfigured()
+        val uid = currentUid() ?: return Result.failure(
+            IllegalStateException("Not signed in to Firebase. Sign in with the parent account first.")
+        )
+        return try {
+            val reference = FirebaseStorage.getInstance().reference.child("users/$uid/$path")
+            val metadata = StorageMetadata.Builder().setContentType(contentType).build()
+            reference.putBytes(bytes, metadata).awaitTask()
+            val url = reference.downloadUrl.awaitTask()
+            Result.success(url.toString())
+        } catch (e: Exception) {
+            Result.failure(
+                IllegalStateException(
+                    "Upload failed (${e.message}). If this keeps happening, enable " +
+                        "Firebase Storage in the Firebase console (Build > Storage > Get started)."
+                )
+            )
+        }
+    }
+
+    suspend fun uploadFile(path: String, file: File, contentType: String): Result<String> {
+        if (!isConfigured) return notConfigured()
+        val uid = currentUid() ?: return Result.failure(
+            IllegalStateException("Not signed in to Firebase. Sign in with the parent account first.")
+        )
+        return try {
+            val reference = FirebaseStorage.getInstance().reference.child("users/$uid/$path")
+            val metadata = StorageMetadata.Builder().setContentType(contentType).build()
+            reference.putFile(android.net.Uri.fromFile(file), metadata).awaitTask()
+            val url = reference.downloadUrl.awaitTask()
+            Result.success(url.toString())
+        } catch (e: Exception) {
+            Result.failure(
+                IllegalStateException(
+                    "Upload failed (${e.message}). If this keeps happening, enable " +
+                        "Firebase Storage in the Firebase console (Build > Storage > Get started)."
+                )
+            )
+        }
+    }
+
+    fun currentEmail(): String? =
+        if (isConfigured) {
+            try {
+                FirebaseAuth.getInstance().currentUser?.email
+            } catch (e: Exception) {
+                null
+            }
+        } else {
+            null
+        }
 
     fun currentUid(): String? =
         if (isConfigured) {

@@ -3,14 +3,20 @@ package com.guardian.parental.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.guardian.core.call.GuardianCallEngine
 import com.guardian.core.data.AppUsageRecord
+import com.guardian.core.data.CallSignal
+import com.guardian.core.data.GalleryItem
 import com.guardian.core.data.GuardianRepository
+import com.guardian.core.data.SharingFrame
+import com.guardian.core.data.SyncedApp
 import com.guardian.core.data.LocationRecord
 import com.guardian.core.data.PairedDevice
 import com.guardian.core.data.SafetyRule
 import com.guardian.core.data.SharedFile
 import com.guardian.core.data.UserAccount
 import com.guardian.core.device.AppUsageInfo
+import com.guardian.core.device.DeviceActions
 import com.guardian.core.device.DeviceInfo
 import com.guardian.core.device.DeviceInfoProvider
 import com.guardian.core.device.InstalledAppInfo
@@ -57,6 +63,18 @@ class ParentViewModel @Inject constructor(
     val pendingSyncCount = repository.pendingSyncCount.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
     val messages = repository.messages(GuardianRepository.DEFAULT_CONVERSATION)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val galleryItems = repository.galleryItems
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList<GalleryItem>())
+    val syncedApps = repository.syncedApps
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList<SyncedApp>())
+    val sharingFrame: StateFlow<SharingFrame?> = repository.sharingFrame
+    val incomingCall: StateFlow<CallSignal?> = repository.incomingCall
+    /** Standing consent toggles set on the child device (synced via device_status). */
+    val remoteToggles: StateFlow<Map<String, Boolean>> = repository.remoteToggles
+
+    /** Real WebRTC audio call engine (signaling via Firestore). */
+    val callEngine = GuardianCallEngine(application.applicationContext, repository.firebase, myRole = "PARENT")
+    val callState = callEngine.state
 
     val sessionEmail = repository.preferences.sessionEmail
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -110,6 +128,8 @@ class ParentViewModel @Inject constructor(
     init {
         refreshDevice()
         viewModelScope.launch { repository.seedDefaultRulesIfEmpty() }
+        // No-op until a Firebase user is signed in; login/register start it too.
+        repository.startLiveSync("PARENT")
     }
 
     fun refreshDevice() {
@@ -168,15 +188,32 @@ class ParentViewModel @Inject constructor(
                     )
                     if (firebaseConfigured) {
                         val cloud = repository.firebase.register(normalizedEmail, password)
-                        _authMessage.value = if (cloud.isSuccess) {
-                            "Account created. A verification email was sent."
-                        } else {
-                            "Local account created. Cloud registration failed: ${cloud.exceptionOrNull()?.message}"
+                        _authMessage.value = when {
+                            cloud.isSuccess -> "Account created. A verification email was sent."
+                            else -> {
+                                val error = cloud.exceptionOrNull()?.message ?: ""
+                                // Email already registered in the cloud (e.g. created on
+                                // another phone): fall back to signing in with it.
+                                if (error.contains("already", ignoreCase = true) ||
+                                    error.contains("in use", ignoreCase = true)
+                                ) {
+                                    val signIn = repository.firebase.signIn(normalizedEmail, password)
+                                    if (signIn.isSuccess) {
+                                        "This email already had a Guardian account, so you were signed in instead."
+                                    } else {
+                                        "This email is already registered. Log in with its password " +
+                                            "(cloud sign-in failed: ${signIn.exceptionOrNull()?.message})."
+                                    }
+                                } else {
+                                    "Local account created. Cloud registration failed: $error"
+                                }
+                            }
                         }
                     } else {
                         _authMessage.value = "Local account created. Firebase is not configured, so this account lives on this device."
                     }
                     repository.preferences.setSession(normalizedEmail, name.trim())
+                    repository.startLiveSync("PARENT")
                     onSuccess()
                 }
             }
@@ -188,21 +225,54 @@ class ParentViewModel @Inject constructor(
             val normalizedEmail = email.trim().lowercase()
             val account = repository.account(normalizedEmail)
             when {
-                account == null -> _authMessage.value = "No account found for this email on this device. Create an account first."
-                !PasswordHasher.verify(password, account.salt, account.passwordHash) ->
-                    _authMessage.value = "Incorrect password."
-                else -> {
+                account != null && PasswordHasher.verify(password, account.salt, account.passwordHash) -> {
+                    var cloudNote: String? = null
                     if (firebaseConfigured) {
                         val cloud = repository.firebase.signIn(normalizedEmail, password)
                         if (cloud.isFailure) {
-                            _authMessage.value =
-                                "Signed in locally. Cloud sign-in failed: ${cloud.exceptionOrNull()?.message}"
+                            cloudNote = "Signed in on this device. Cloud sign-in failed: " +
+                                "${cloud.exceptionOrNull()?.message}. Live sync will start once " +
+                                "the cloud sign-in succeeds."
                         }
                     }
                     repository.preferences.setSession(normalizedEmail, account.displayName)
-                    _authMessage.value = null
+                    // Attempt live sync either way (no-op while signed out of Firebase).
+                    repository.startLiveSync("PARENT")
+                    _authMessage.value = cloudNote
                     onSuccess()
                 }
+                account != null -> _authMessage.value = "Incorrect password."
+                firebaseConfigured -> {
+                    // No local account (reinstall / second phone): the same parent
+                    // Firebase account is the source of truth, so sign in there
+                    // first and create the local session from it.
+                    val cloud = repository.firebase.signIn(normalizedEmail, password)
+                    if (cloud.isSuccess) {
+                        val displayName = normalizedEmail.substringBefore("@")
+                            .replaceFirstChar { it.uppercase() }
+                        val salt = PasswordHasher.generateSalt()
+                        repository.saveAccount(
+                            UserAccount(
+                                email = normalizedEmail,
+                                displayName = displayName,
+                                passwordHash = PasswordHasher.hash(password, salt),
+                                salt = salt,
+                                role = "PARENT",
+                                createdAtMillis = System.currentTimeMillis()
+                            )
+                        )
+                        repository.preferences.setSession(normalizedEmail, displayName)
+                        repository.startLiveSync("PARENT")
+                        _authMessage.value = null
+                        onSuccess()
+                    } else {
+                        _authMessage.value = "No account found for this email. Cloud sign-in " +
+                            "failed: ${cloud.exceptionOrNull()?.message}. Create an account first " +
+                            "if you have not registered yet."
+                    }
+                }
+                else -> _authMessage.value =
+                    "No account found for this email on this device. Create an account first."
             }
         }
     }
@@ -255,6 +325,9 @@ class ParentViewModel @Inject constructor(
 
     fun logout(onDone: () -> Unit) {
         viewModelScope.launch {
+            callEngine.endCall()
+            callEngine.reset()
+            repository.stopLiveSync()
             repository.firebase.signOut()
             repository.preferences.setSession(null, null)
             onDone()
@@ -449,14 +522,152 @@ class ParentViewModel @Inject constructor(
     }
 
     fun sendCommand(type: String, payload: String) {
-        viewModelScope.launch {
-            val deviceId = devices.value.firstOrNull { it.paired && !it.revoked }?.deviceId ?: "unpaired"
-            repository.sendCommand(deviceId, type, payload)
-            _statusMessage.value = if (firebaseConfigured) {
-                "Command sent. Status stays Pending until the child device confirms."
-            } else {
+        viewModelScope.launch { sendCommandNow(type, payload) }
+    }
+
+    private suspend fun sendCommandNow(type: String, payload: String, successMessage: String? = null) {
+        val deviceId = devices.value.firstOrNull { it.paired && !it.revoked }?.deviceId ?: "unpaired"
+        repository.sendCommand(deviceId, type, payload)
+        _statusMessage.value = when {
+            !firebaseConfigured ->
                 "Command saved as Pending and queued. It will be delivered when Firebase sync is configured."
-            }
+            successMessage != null -> successMessage
+            else -> "Command sent. It stays Pending until the child device confirms — " +
+                "every action is visible on the child device."
+        }
+    }
+
+    // ---- Remote actions (all visible / approved on the child device) ----
+
+    fun flashlight(on: Boolean) {
+        viewModelScope.launch {
+            sendCommandNow(
+                if (on) "FLASHLIGHT_ON" else "FLASHLIGHT_OFF",
+                if (on) "Parent turned the flashlight on" else "Parent turned the flashlight off",
+                if (on) {
+                    "Flashlight-on request sent. The child device shows a notification with a stop button."
+                } else {
+                    "Flashlight-off request sent to the child device."
+                }
+            )
+        }
+    }
+
+    fun requestScreenshot() {
+        viewModelScope.launch {
+            sendCommandNow(
+                "SCREENSHOT_REQUEST", "Parent requested a screenshot",
+                "Screenshot requested. The child device must approve it; the image then " +
+                    "appears in Remote commands history."
+            )
+        }
+    }
+
+    fun requestPhoto() {
+        viewModelScope.launch {
+            sendCommandNow(
+                "PHOTO_REQUEST", "Parent requested a photo",
+                "Photo requested. The child device must approve it and take the photo; " +
+                    "it then appears in Remote commands history."
+            )
+        }
+    }
+
+    fun requestVideo() {
+        viewModelScope.launch {
+            sendCommandNow(
+                "VIDEO_REQUEST", "Parent requested a video",
+                "Video requested. The child device must approve it and record the video; " +
+                    "it then appears in Remote commands history for download."
+            )
+        }
+    }
+
+    fun requestGallerySync() {
+        viewModelScope.launch {
+            sendCommandNow(
+                "GALLERY_SYNC", "Parent requested a gallery index sync",
+                "Gallery sync requested. The child device shares its photo/video index " +
+                    "(thumbnails only) if media permission was granted there."
+            )
+        }
+    }
+
+    fun requestScreenShare() {
+        viewModelScope.launch {
+            sendCommandNow(
+                "SCREEN_SHARE_REQUEST", "Parent requested screen sharing",
+                "Screen-sharing request sent. The child device must approve it and accept " +
+                    "Android's sharing dialog before anything is shown."
+            )
+        }
+    }
+
+    fun stopScreenShare() {
+        viewModelScope.launch {
+            sendCommandNow(
+                "SCREEN_SHARE_STOP", "Parent stopped screen sharing",
+                "Stop request sent to the child device."
+            )
+        }
+    }
+
+    /** Approval-dialog companion to callEngine.startCall(). */
+    fun requestCall() {
+        viewModelScope.launch {
+            sendCommandNow(
+                "CALL_REQUEST", "Parent is calling",
+                "Calling… the child device sees an incoming-call approval dialog."
+            )
+        }
+    }
+
+    fun openChildApp(packageName: String, label: String) {
+        viewModelScope.launch {
+            sendCommandNow(
+                "OPEN_APP", "$packageName|$label",
+                "Asked the child device to open $label. The child sees a notification " +
+                    "and may need to tap it for the app to open."
+            )
+        }
+    }
+
+    fun requestGalleryDownload(item: GalleryItem) {
+        viewModelScope.launch {
+            val tooLarge = item.sizeBytes > 100L * 1024 * 1024
+            sendCommandNow(
+                "GALLERY_DOWNLOAD",
+                "${item.mediaStoreId}|${if (item.isVideo) 1 else 0}|${item.displayName}|" +
+                    "${item.mimeType}|${item.sizeBytes}",
+                if (tooLarge) {
+                    "\"${item.displayName}\" is over 100 MB, so the child device will refuse " +
+                        "this download. The request was still sent."
+                } else {
+                    "Download requested for \"${item.displayName}\". The child device must " +
+                        "approve it; when the upload finishes it appears in Remote commands " +
+                        "history with a Download button."
+                }
+            )
+        }
+    }
+
+    /** Saves a command result (screenshot/photo/video/gallery file) to Downloads. */
+    fun downloadResult(url: String, displayName: String, mimeType: String) {
+        viewModelScope.launch {
+            _statusMessage.value = "Downloading $displayName…"
+            _statusMessage.value = DeviceActions.downloadToDownloads(appContext, url, displayName, mimeType)
+        }
+    }
+
+    fun sendVoice(file: File, durationSec: Int) {
+        viewModelScope.launch {
+            _statusMessage.value = repository.sendVoiceMessage(
+                GuardianRepository.DEFAULT_CONVERSATION,
+                "PARENT",
+                sessionName.first() ?: "Parent",
+                file,
+                durationSec
+            )
         }
     }
 

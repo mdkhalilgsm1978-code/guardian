@@ -1,10 +1,10 @@
 rules_version = '2';
 
-// Guardian Firestore security rules.
-// Principle: a signed-in user can only access documents they own
-// (ownerUid == request.auth.uid). Pairing requires an approved, unexpired
-// device_pairs document; revoked devices lose access immediately because
-// every read/write re-checks `revoked == false` via the pair document.
+// Guardian Firestore security rules (v1.2.0).
+// Principle: both apps sign in with the SAME parent account, so a signed-in
+// user can only access documents they own (ownerUid == request.auth.uid).
+// IMPORTANT: after updating this file, republish it in the Firebase console
+// (Firestore Database > Rules > Publish) or deploy with the Firebase CLI.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -17,42 +17,35 @@ service cloud.firestore {
       return signedIn() && data.ownerUid == request.auth.uid;
     }
 
-    function validPair(deviceId) {
-      let pair = get(/databases/$(database)/documents/device_pairs/$(deviceId)).data;
-      return pair.paired == true && pair.revoked == false;
-    }
-
     // User profiles: only the user themselves.
     match /users/{userId} {
       allow read, write: if signedIn() && request.auth.uid == userId;
     }
 
-    // Pairing records. Creation requires the creator to be the owner and
-    // the code to be unexpired; updates (approve/revoke) only by the owner.
+    // Pairing records.
     match /device_pairs/{deviceId} {
       allow read: if isOwner(resource.data);
-      allow create: if isOwner(request.resource.data)
-        && request.resource.data.expiresAtMillis > request.time.toMillis();
+      allow create: if isOwner(request.resource.data);
       allow update: if isOwner(resource.data)
         && request.resource.data.ownerUid == resource.data.ownerUid;
       allow delete: if isOwner(resource.data);
     }
 
-    // Everything below is owner-scoped. Device-scoped collections also
-    // require a currently-valid (paired, not revoked) pair.
+    // Device-scoped collections: owner-only (both apps share the parent
+    // account; the child app only writes after pairing approval on-device).
     match /devices/{deviceId} {
-      allow read, write: if isOwner(resource.data) && validPair(deviceId);
+      allow read, write: if isOwner(resource.data);
       allow create: if isOwner(request.resource.data);
     }
 
     match /device_status/{deviceId} {
-      allow read, write: if isOwner(resource.data) && validPair(deviceId);
+      allow read, write: if isOwner(resource.data);
       allow create: if isOwner(request.resource.data);
     }
 
     match /location_shares/{docId} {
       allow read: if isOwner(resource.data);
-      allow create: if isOwner(request.resource.data) && validPair(request.resource.data.deviceId);
+      allow create: if isOwner(request.resource.data);
       allow update, delete: if isOwner(resource.data);
     }
 
@@ -63,6 +56,20 @@ service cloud.firestore {
     }
 
     match /app_usage/{docId} {
+      allow read: if isOwner(resource.data);
+      allow create, update: if isOwner(request.resource.data);
+      allow delete: if isOwner(resource.data);
+    }
+
+    match /synced_apps/{docId} {
+      allow read: if isOwner(resource.data);
+      allow create, update: if isOwner(request.resource.data);
+      allow delete: if isOwner(resource.data);
+    }
+
+    // Gallery metadata/thumbnails. Originals move via Firebase Storage only
+    // for items the parent explicitly requests and the child uploads.
+    match /gallery_items/{docId} {
       allow read: if isOwner(resource.data);
       allow create, update: if isOwner(request.resource.data);
       allow delete: if isOwner(resource.data);
@@ -89,7 +96,6 @@ service cloud.firestore {
     match /remote_commands/{docId} {
       allow read: if isOwner(resource.data);
       allow create: if isOwner(request.resource.data)
-        && validPair(request.resource.data.deviceId)
         && request.resource.data.status == 'Pending';
       allow update: if isOwner(resource.data);
       allow delete: if isOwner(resource.data);
@@ -97,9 +103,28 @@ service cloud.firestore {
 
     match /sharing_sessions/{docId} {
       allow read: if isOwner(resource.data);
-      allow create: if isOwner(request.resource.data)
-        && validPair(request.resource.data.deviceId);
-      allow update, delete: if isOwner(resource.data);
+      allow create, update: if isOwner(request.resource.data);
+      allow delete: if isOwner(resource.data);
+    }
+
+    // WebRTC call signaling (offer/answer + ICE candidates).
+    match /calls/{callId} {
+      allow read: if isOwner(resource.data);
+      allow create: if isOwner(request.resource.data);
+      allow update: if isOwner(resource.data);
+      allow delete: if isOwner(resource.data);
+
+      match /callerCandidates/{candidateId} {
+        allow read: if signedIn();
+        allow create: if isOwner(request.resource.data);
+        allow update, delete: if isOwner(resource.data);
+      }
+
+      match /calleeCandidates/{candidateId} {
+        allow read: if signedIn();
+        allow create: if isOwner(request.resource.data);
+        allow update, delete: if isOwner(resource.data);
+      }
     }
 
     match /pending_sync_events/{docId} {

@@ -30,16 +30,22 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -455,27 +461,96 @@ fun MessagesScreen(
     messages: List<GuardianMessage>,
     myRole: String,
     onSend: (String) -> Unit,
-    cloudConfigured: Boolean
+    cloudConfigured: Boolean,
+    onSendVoice: (File, Int) -> Unit = { _, _ -> }
 ) {
+    val context = LocalContext.current
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    var recorder by remember { mutableStateOf<android.media.MediaRecorder?>(null) }
+    var recordingFile by remember { mutableStateOf<File?>(null) }
+    var recordingSeconds by remember { mutableIntStateOf(0) }
+    var recordingError by remember { mutableStateOf<String?>(null) }
+    var playingUrl by remember { mutableStateOf<String?>(null) }
+    var player by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
+
+    fun stopPlayer() {
+        try { player?.stop() } catch (e: Exception) { }
+        try { player?.release() } catch (e: Exception) { }
+        player = null
+        playingUrl = null
+    }
+
+    fun stopRecording(send: Boolean) {
+        val activeRecorder = recorder
+        val file = recordingFile
+        val seconds = recordingSeconds
+        recorder = null
+        recordingFile = null
+        recordingSeconds = 0
+        try {
+            activeRecorder?.stop()
+        } catch (e: Exception) {
+            // Too short / no audio captured.
+            if (send) recordingError = "Recording was too short. Hold on a moment and try again."
+            file?.delete()
+            try { activeRecorder?.release() } catch (ignored: Exception) { }
+            return
+        }
+        try { activeRecorder?.release() } catch (ignored: Exception) { }
+        if (send && file != null && file.length() > 0) {
+            onSendVoice(file, seconds.coerceAtLeast(1))
+        } else {
+            file?.delete()
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) recordingError = "Microphone permission is needed for voice messages."
+    }
+
+    LaunchedEffect(recorder) {
+        if (recorder != null) {
+            recordingSeconds = 0
+            while (recordingSeconds < 60) {
+                delay(1000)
+                if (recorder == null) break
+                recordingSeconds += 1
+            }
+            if (recorder != null) stopRecording(send = true)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            stopPlayer()
+            try { recorder?.release() } catch (e: Exception) { }
+        }
+    }
+
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text(
             if (cloudConfigured) {
-                "Messages sync through your Firebase project."
+                "Messages and voice notes sync live through your Firebase project."
             } else {
                 "Local mode: messages are stored on this device and queued until Firebase is configured."
             },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
+        if (recordingError != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(recordingError!!, color = GuardianColors.Danger, style = MaterialTheme.typography.bodySmall)
+        }
         Spacer(Modifier.height(12.dp))
         if (messages.isEmpty()) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                EmptyState("No messages yet", "Send the first Guardian message below.")
+                EmptyState("No messages yet", "Send the first Guardian message or voice note below.")
             }
         } else {
             LazyColumn(
@@ -497,10 +572,51 @@ fun MessagesScreen(
                                 )
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                         ) {
-                            Text(
-                                message.body,
-                                color = if (mine) Color.White else MaterialTheme.colorScheme.onSurface
-                            )
+                            if (message.type == "VOICE" && message.mediaUrl.isNotBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val isPlaying = playingUrl == message.mediaUrl
+                                    IconButton(
+                                        onClick = {
+                                            if (isPlaying) {
+                                                stopPlayer()
+                                            } else {
+                                                stopPlayer()
+                                                try {
+                                                    val mediaPlayer = android.media.MediaPlayer()
+                                                    mediaPlayer.setDataSource(message.mediaUrl)
+                                                    mediaPlayer.setOnPreparedListener { it.start() }
+                                                    mediaPlayer.setOnCompletionListener { stopPlayer() }
+                                                    mediaPlayer.setOnErrorListener { _, _, _ ->
+                                                        stopPlayer()
+                                                        true
+                                                    }
+                                                    mediaPlayer.prepareAsync()
+                                                    player = mediaPlayer
+                                                    playingUrl = message.mediaUrl
+                                                } catch (e: Exception) {
+                                                    recordingError = "Could not play voice message: ${e.message}"
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Icon(
+                                            if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                            contentDescription = if (isPlaying) "Pause voice message" else "Play voice message",
+                                            tint = if (mine) Color.White else GuardianColors.Accent
+                                        )
+                                    }
+                                    Text(
+                                        "Voice message • ${message.durationSec}s",
+                                        color = if (mine) Color.White else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    message.body,
+                                    color = if (mine) Color.White else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                             Text(
                                 "${message.senderName} • ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.sentAtMillis))}" +
                                     if (mine) (if (message.synced) " • sent" else " • queued") else "",
@@ -513,26 +629,86 @@ fun MessagesScreen(
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                label = { Text("Message") },
-                modifier = Modifier.weight(1f),
-                maxLines = 3
-            )
-            Spacer(Modifier.width(8.dp))
-            IconButton(
-                onClick = {
-                    if (draft.isNotBlank()) {
-                        onSend(draft.trim())
-                        draft = ""
-                    }
-                },
-                modifier = Modifier.size(52.dp)
-                    .background(GuardianColors.Accent, RoundedCornerShape(16.dp))
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message", tint = Color.White)
+        if (recorder != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Mic, contentDescription = null, tint = GuardianColors.Danger)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Recording… ${recordingSeconds}s / 60s",
+                    color = GuardianColors.Danger,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { stopRecording(send = false) }) { Text("Cancel") }
+                IconButton(
+                    onClick = { stopRecording(send = true) },
+                    modifier = Modifier.size(52.dp)
+                        .background(GuardianColors.Danger, RoundedCornerShape(16.dp))
+                ) {
+                    Icon(Icons.Filled.Stop, contentDescription = "Stop and send voice message", tint = Color.White)
+                }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text("Message") },
+                    modifier = Modifier.weight(1f),
+                    maxLines = 3
+                )
+                Spacer(Modifier.width(8.dp))
+                IconButton(
+                    onClick = {
+                        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                            context, android.Manifest.permission.RECORD_AUDIO
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        if (!granted) {
+                            micPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            try {
+                                val dir = File(context.cacheDir, "voice").apply { mkdirs() }
+                                val file = File(dir, "voice-${System.currentTimeMillis()}.m4a")
+                                val mediaRecorder = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                    android.media.MediaRecorder(context)
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    android.media.MediaRecorder()
+                                }
+                                mediaRecorder.setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+                                mediaRecorder.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+                                mediaRecorder.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+                                mediaRecorder.setAudioSamplingRate(44100)
+                                mediaRecorder.setAudioEncodingBitRate(64000)
+                                mediaRecorder.setOutputFile(file.absolutePath)
+                                mediaRecorder.prepare()
+                                mediaRecorder.start()
+                                recordingFile = file
+                                recordingError = null
+                                recorder = mediaRecorder
+                            } catch (e: Exception) {
+                                recordingError = "Could not start recording: ${e.message}"
+                            }
+                        }
+                    },
+                    modifier = Modifier.size(52.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
+                ) {
+                    Icon(Icons.Filled.Mic, contentDescription = "Record voice message", tint = GuardianColors.Accent)
+                }
+                Spacer(Modifier.width(8.dp))
+                IconButton(
+                    onClick = {
+                        if (draft.isNotBlank()) {
+                            onSend(draft.trim())
+                            draft = ""
+                        }
+                    },
+                    modifier = Modifier.size(52.dp)
+                        .background(GuardianColors.Accent, RoundedCornerShape(16.dp))
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message", tint = Color.White)
+                }
             }
         }
     }
@@ -626,6 +802,9 @@ What Guardian collects
 What Guardian never does
 - No stealth or hidden monitoring, no hidden camera or microphone activation, no silent screen capture, no interception of other apps' notifications or private chats, and no deceptive app disguises.
 - Screen sharing only starts after the device owner accepts Android's MediaProjection permission dialog, shows a persistent indicator, and can be stopped at any time.
+- Standing consent toggles (screenshot, photo/video, gallery, flashlight, open-app, screen share, call auto-answer) are OFF by default, are set on the child device, can be paused all at once, and every action still shows a visible notification/indicator. Android's own screen-capture prompt cannot be bypassed.
+- Gallery index (names/thumbnails) is shared only after media permission is granted in Guardian Child; original photos/videos upload only when the parent requests that specific item.
+- Guardian never disguises itself as another app; its name and icon always say Guardian.
 
 Your controls
 - Location sharing, cloud sync, notifications and biometric lock can be turned off in Settings.

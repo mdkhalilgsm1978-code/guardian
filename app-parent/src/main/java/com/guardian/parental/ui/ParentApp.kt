@@ -50,6 +50,7 @@ object Routes {
     const val SCREEN_TIME = "screen_time"
     const val APPS = "apps"
     const val FILES = "files"
+    const val GALLERY = "gallery"
     const val SCREEN_SHARE = "screen_share"
     const val CALL = "call"
     const val COMMANDS = "commands"
@@ -203,6 +204,9 @@ fun ParentApp(viewModel: ParentViewModel) {
             composable(Routes.FILES) {
                 FilesScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
             }
+            composable(Routes.GALLERY) {
+                GalleryScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+            }
             composable(Routes.SCREEN_SHARE) {
                 ScreenShareScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
             }
@@ -220,7 +224,8 @@ fun ParentApp(viewModel: ParentViewModel) {
                         messages = messages,
                         myRole = "PARENT",
                         onSend = { viewModel.sendMessage(it) },
-                        cloudConfigured = viewModel.firebaseConfigured
+                        cloudConfigured = viewModel.firebaseConfigured,
+                        onSendVoice = { file, durationSec -> viewModel.sendVoice(file, durationSec) }
                     )
                 }
             }

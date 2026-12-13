@@ -65,3 +65,34 @@ relevant) for the security rules.
 - Call media / screen-share frame transport additionally needs a WebRTC
   signalling channel (Firestore `sharing_sessions` is reserved for this) and a
   TURN server for production use.
+
+## 7. v1.2.0: enable Storage + republish rules (required for new features)
+
+Screenshot/photo/video/gallery downloads, voice messages and screen-share
+frames use **Firebase Storage**:
+
+1. Firebase console → **Build → Storage → Get started** (production mode,
+   same region as Firestore if offered).
+2. **Storage → Rules**: paste `backend/firebase/storage.rules` → Publish.
+3. **Firestore Database → Rules**: paste the updated
+   `backend/firebase/firestore.rules` (adds `gallery_items`, `synced_apps`,
+   `calls` + ICE candidate subcollections) → Publish.
+
+Without step 1, uploads fail with a clear in-app message telling you to
+enable Storage; everything else keeps working.
+
+
+## 8. Background connection & FCM wake-up (v1.2.0)
+
+- Child mode runs a foreground service with a minimal silent "Guardian"
+  notification (Android requires it; it cannot be hidden). It keeps the
+  Firestore command listener alive with the screen off. The child can turn
+  it off in Settings > Background connection (then requests arrive only
+  when the app is open / ~15-minute WorkManager check).
+- The app contains only the FCM *receiving* side. Sending FCM needs the
+  `sendCommand` Cloud Function (deploy `backend/functions`); never embed a
+  server key in the app. The child publishes its FCM token in
+  `device_status/{deviceId}.fcmToken`.
+- For reliable screen-off delivery on the child phone: allow ignoring
+  battery optimizations and (Android 14+) full-screen notifications for
+  Guardian — buttons are in Child Settings > Background connection.

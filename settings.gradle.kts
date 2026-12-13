@@ -13,4 +13,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Guardian"
-include(":core", ":app-parent", ":app-child")
+// :app is the unified Guardian app (Parent + Child modes in one APK).
+// :app-parent / :app-child are legacy modules kept for reference; CI builds :app only.
+include(":core", ":app", ":app-parent", ":app-child")

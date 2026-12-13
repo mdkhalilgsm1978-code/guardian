@@ -21,8 +21,19 @@ const ALLOWED_TYPES = new Set([
   "REQUEST_SYNC",
   "REMINDER",
   "CALL",
+  "CALL_REQUEST",
   "SCREEN_SHARE",
+  "SCREEN_SHARE_REQUEST",
   "SCREEN_SHARE_STOP",
+  "SCREENSHOT_REQUEST",
+  "PHOTO_REQUEST",
+  "VIDEO_REQUEST",
+  "FLASHLIGHT_ON",
+  "FLASHLIGHT_OFF",
+  "FLASHLIGHT_TOGGLE",
+  "OPEN_APP",
+  "GALLERY_SYNC",
+  "GALLERY_DOWNLOAD",
   "REQUEST_TIME",
 ]);
 
@@ -71,5 +82,23 @@ exports.sendCommand = onCall(async (request) => {
     updatedAtMillis: now,
     ownerUid: uid,
   });
+  // FCM wake-up backup: data message starts the child's foreground service
+  // so its Firestore listener delivers the command with the screen off.
+  // Sending FCM requires this server function — never embed a server key
+  // in the app. Token is published by the child app in device_status.
+  try {
+    const statusSnap = await db.collection("device_status").doc(deviceId).get();
+    const fcmToken = statusSnap.exists ? statusSnap.data().fcmToken : null;
+    if (fcmToken) {
+      await admin.messaging().send({
+        token: fcmToken,
+        data: { type: type.startsWith("CALL") ? "call" : "command", commandId: doc.id },
+        android: { priority: "high" },
+      });
+    }
+  } catch (e) {
+    // Wake-up is best-effort; the Firestore listener is the primary channel.
+    console.warn("FCM wake failed", e.message);
+  }
   return { commandId: doc.id, status: "Pending" };
 });

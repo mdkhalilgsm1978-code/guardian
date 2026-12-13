@@ -107,6 +107,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             )
             SettingsLink("Location settings & retention") { navigate(Routes.LOCATION) }
             SettingsLink("Screen sharing") { navigate(Routes.SCREEN_SHARE) }
+            SettingsLink("Child gallery") { navigate(Routes.GALLERY) }
             SettingsLink("Shared files") { navigate(Routes.FILES) }
             SettingsLink("Connection & sync") { navigate(Routes.CONNECTION) }
         }
@@ -150,7 +151,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             SettingsLink("Privacy policy") { navigate(Routes.PRIVACY) }
             SettingsLink("Terms of service") { navigate(Routes.TERMS) }
             Text(
-                "Guardian Parent version 1.0.0",
+                "Guardian Parent version 1.2.0",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )

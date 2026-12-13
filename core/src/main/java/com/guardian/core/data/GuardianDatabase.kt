@@ -17,9 +17,11 @@ import androidx.room.RoomDatabase
         SharedFile::class,
         SafetyRule::class,
         PendingSyncEvent::class,
-        VaultItem::class
+        VaultItem::class,
+        GalleryItem::class,
+        SyncedApp::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class GuardianDatabase : RoomDatabase() {
@@ -34,6 +36,8 @@ abstract class GuardianDatabase : RoomDatabase() {
     abstract fun safetyRuleDao(): SafetyRuleDao
     abstract fun pendingSyncDao(): PendingSyncDao
     abstract fun vaultDao(): VaultDao
+    abstract fun galleryDao(): GalleryDao
+    abstract fun syncedAppDao(): SyncedAppDao
 
     companion object {
         @Volatile

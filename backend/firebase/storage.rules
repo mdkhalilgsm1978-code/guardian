@@ -1,0 +1,18 @@
+rules_version = '2';
+
+// Guardian Firebase Storage rules (v1.2.0).
+// Files live under users/{uid}/... and only that signed-in user (the parent
+// account, used by both apps) can read/write them. Publish in the Firebase
+// console: Build > Storage > Rules. Storage must be enabled first
+// (Build > Storage > Get started).
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /users/{userId}/{allPaths=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

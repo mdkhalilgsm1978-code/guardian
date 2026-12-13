@@ -27,9 +27,12 @@ and the user control that governs it.
 | `USE_BIOMETRIC` | both | Biometric login / vault unlock | Settings toggle, verified by a prompt when enabling |
 | `VIBRATE` | both | Alert feedback | System settings |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PROJECTION` | child | Screen-share capture with persistent notification | Started only after MediaProjection consent dialog; stop button + notification action |
+| `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO` (API 33+), `READ_EXTERNAL_STORAGE` (≤32) | both | Child gallery index (metadata + thumbnails) after child grants permission and taps "Share gallery index"; originals upload only for items the parent requests | Runtime permission in Child app; revoke anytime in Android Settings |
+| `CAMERA` (flash) | child | Flashlight remote/local toggle | Visible notification while on; stop in Child app |
+| `MODIFY_AUDIO_SETTINGS` | both | WebRTC call audio routing | Only during accepted calls |
 
-Guardian does **not** request broad storage access (files are picked with the
-Storage Access Framework), does not query all installed packages (launcher
+Gallery access is permission-gated and index-only until a specific original
+is requested; shared files still use the Storage Access Framework. Guardian does not query all installed packages (launcher
 apps only, via `<queries>`), and cannot silently toggle Wi-Fi/mobile data —
 the connection toggle only pauses Guardian's own cloud sync.
 
@@ -52,3 +55,13 @@ the connection toggle only pauses Guardian's own cloud sync.
 - Cross-device live data, push, call media and screen-share frame transport
   require the owner's Firebase configuration (see FIREBASE_SETUP.md); until
   then actions queue locally with clear status.
+
+## v1.2.0 remote actions — consent model
+- Flashlight / open-app / alert / message / reminder: visible notification on
+  the child device (open-app may need a tap on that notification).
+- Screenshot, photo, video, screen share, call: approval dialog on the child
+  device first; screenshot/screen-share also need Android's MediaProjection
+  dialog every session; camera opens visibly via the system camera app.
+- Gallery: nothing is read until the child grants media permission and shares
+  the index; downloads upload only the requested item.
+- Voice messages record only while the user records in the chat.

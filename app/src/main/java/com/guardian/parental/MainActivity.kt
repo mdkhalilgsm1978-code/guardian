@@ -1,0 +1,165 @@
+package com.guardian.parental
+
+import android.app.Application
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SupervisorAccount
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.guardian.core.data.GuardianPreferences
+import com.guardian.core.designsystem.GuardianLogo
+import com.guardian.core.designsystem.GuardianTheme
+import com.guardian.core.designsystem.PremiumButton
+import com.guardian.core.designsystem.SecondaryButton
+import com.guardian.core.designsystem.SectionCard
+import com.guardian.core.notifications.NotificationHelper
+import com.guardian.core.sync.SyncScheduler
+import com.guardian.core.ui.SplashScreen
+import com.guardian.parental.child.ui.ChildApp
+import com.guardian.parental.child.viewmodel.ChildViewModel
+import com.guardian.parental.ui.ParentApp
+import com.guardian.parental.viewmodel.ParentViewModel
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltAndroidApp
+class GuardianApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        NotificationHelper.ensureChannels(this)
+        SyncScheduler.schedulePeriodic(this)
+    }
+}
+
+/**
+ * One Guardian app, two modes. First launch asks "I am a Parent" or
+ * "I am a Child" and stores the choice; Settings in both modes has
+ * "Switch mode" which clears the choice and returns to this chooser.
+ * Install the same APK on both phones and pick the right mode on each.
+ */
+@AndroidEntryPoint
+class MainActivity : FragmentActivity() {
+
+    @Inject
+    lateinit var preferences: GuardianPreferences
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Wake/show for incoming call & approval full-screen notifications.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+        setContent {
+            val appMode by preferences.appMode.collectAsState(initial = "LOADING")
+            val darkMode by preferences.darkMode.collectAsStateWithLifecycle(initialValue = true)
+            GuardianTheme(darkTheme = darkMode) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    when (appMode) {
+                        "LOADING" -> SplashScreen("Parental safety, with consent")
+                        "PARENT" -> {
+                            val viewModel: ParentViewModel = hiltViewModel()
+                            ParentApp(viewModel)
+                        }
+                        "CHILD" -> {
+                            val viewModel: ChildViewModel = hiltViewModel()
+                            ChildApp(viewModel)
+                        }
+                        else -> ModeChooserScreen(
+                            onChoose = { mode ->
+                                // Stored in DataStore; UI switches automatically.
+                                kotlinx.coroutines.MainScope().launch {
+                                    preferences.setAppMode(mode)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ModeChooserScreen(onChoose: (String) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        GuardianLogo(sizeDp = 96)
+        Spacer(Modifier.height(16.dp))
+        Text("GUARDIAN", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "One app for the whole family. Install Guardian on both phones, " +
+                "then choose the mode for this phone. Nothing is hidden — " +
+                "sharing is always visible and can be turned off.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(24.dp))
+        SectionCard {
+            Text("This is the parent's phone", fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "See shared location, screen time, messages and alerts, and send " +
+                    "visible requests (flashlight, screenshot, photo, open app…).",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+            PremiumButton(
+                text = "I am a Parent",
+                onClick = { onChoose("PARENT") },
+                modifier = Modifier.fillMaxWidth(),
+                icon = Icons.Filled.SupervisorAccount
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        SectionCard {
+            Text("This is the child's phone", fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Connect to your parent, see exactly what is shared, approve " +
+                    "requests, and stop sharing anytime.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+            SecondaryButton(
+                text = "I am a Child",
+                onClick = { onChoose("CHILD") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Child mode is clearly labelled Guardian — never disguised.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}

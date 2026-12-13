@@ -1,12 +1,13 @@
 # Guardian — Parental Safety & Device Management
 
-Guardian is a premium, **consent-based** Android parental safety app with two
-companion applications:
+Guardian is a premium, **consent-based** Android parental safety app.
 
-| App | Package | Who uses it |
-| --- | --- | --- |
-| **Guardian Parent** | `com.guardian.parental` | Parent / authorized guardian |
-| **Guardian Child** | `com.guardian.parental.child` | Child's enrolled device |
+**One APK for both phones** (`com.guardian.parental`, label "Guardian"):
+install the same app on the parent phone and the child phone, then on first
+launch choose **"I am a Parent"** or **"I am a Child"**. The choice is stored
+on the device; Settings in both modes has **Switch mode** to return to the
+chooser. (`:app-parent` / `:app-child` are legacy modules kept for reference;
+the shipped app is `:app`.)
 
 Both share a `:core` library (design system, Room database, security, device
 providers, pairing, sync, Firebase gateway).
@@ -26,8 +27,10 @@ usage/location/last-sync cards, pairing by expiring 6-digit code or QR
 (generate, scan, approve, remove, revoke), device overview, location with
 history + retention, screen time with daily/weekly charts and limits/bedtime,
 installed apps with restriction rules, alerts, shared files (Storage Access
-Framework), screen-share requests, voice/video call state machine, remote
-commands with honest Pending → Completed status, in-app messages, personal
+Framework), screen-share requests with near-live preview, real WebRTC voice calls,
+remote commands with honest Pending → Completed status (call-a-number request with prefilled dialer, flashlight,
+screenshot, photo/video request, open app on child, gallery browse +
+download), in-app text + voice messages, personal
 encrypted vault, connection manager, full settings (account, devices, privacy,
 theme, language, notifications, security), privacy policy and terms.
 
@@ -48,8 +51,9 @@ mirrored in Firestore security rules, TLS by default, no plain-text secrets.
 
 ## Honest limitations (read this)
 
-Guardian ships **without a Firebase project attached** — that configuration
-belongs to the project owner and must not be committed by anyone else.
+This repository is configured for the owner's Firebase project
+(`guardian-9c5e2`); forks should attach their own `google-services.json`
+(see [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md)).
 
 - ✅ Works fully offline/locally today: accounts, pairing records, dashboard,
   real on-device battery/usage/apps/location, messages/alerts/commands stored

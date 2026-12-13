@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
@@ -26,8 +29,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,20 +38,26 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.guardian.core.call.CallPhase
+import com.guardian.core.data.RemoteCommand
 import com.guardian.core.data.SharedFile
 import com.guardian.core.designsystem.ConfirmationDialog
 import com.guardian.core.designsystem.EmptyState
@@ -59,6 +66,7 @@ import com.guardian.core.designsystem.GuardianColors
 import com.guardian.core.designsystem.PremiumButton
 import com.guardian.core.designsystem.SecondaryButton
 import com.guardian.core.designsystem.SectionCard
+import com.guardian.core.device.DeviceActions
 import com.guardian.core.logic.Format
 import com.guardian.core.ui.queryDisplayName
 import com.guardian.parental.viewmodel.ParentViewModel
@@ -195,19 +203,24 @@ fun FilesScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     }
 }
 
-enum class ShareSessionState { IDLE, REQUESTED, ACTIVE, ENDED }
-
 @Composable
 fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
-    var state by remember { mutableStateOf(ShareSessionState.IDLE) }
-    var seconds by remember { mutableIntStateOf(0) }
+    val frame by viewModel.sharingFrame.collectAsStateWithLifecycle()
+    val toggles by viewModel.remoteToggles.collectAsStateWithLifecycle()
+    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    // Local UI only: a request was sent. "Active" comes solely from the child.
+    var requested by remember { mutableStateOf(false) }
+    val active = frame?.active == true && !frame?.frameUrl.isNullOrBlank()
 
-    LaunchedEffect(state) {
-        if (state == ShareSessionState.ACTIVE || state == ShareSessionState.REQUESTED) {
-            while (true) {
-                delay(1000)
-                seconds += 1
-            }
+    val bitmap by produceState<Bitmap?>(null, frame?.frameUrl, frame?.updatedAtMillis, active) {
+        val current = frame
+        value = if (active && current != null) {
+            val separator = if (current.frameUrl.contains("?")) "&" else "?"
+            DeviceActions.loadBitmapFromUrl(
+                "${current.frameUrl}${separator}t=${current.updatedAtMillis}"
+            )
+        } else {
+            null
         }
     }
 
@@ -220,105 +233,214 @@ fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 Text("Consent-based screen sharing", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "The child device must explicitly start each session and accept Android's " +
-                        "MediaProjection permission dialog. A persistent indicator and stop button " +
-                        "are shown on the child device. Guardian has no silent or background screen recording.",
+                    "The child device must explicitly approve each session" +
+                        if (toggles["screenShareAuto"] == true) {
+                            " (auto-approve is ON on the child device)."
+                        } else {
+                            " — auto-approve is off, so the child must approve on their phone."
+                        } +
+                        " Android's screen-capture prompt always appears on the child device, " +
+                        "and a persistent indicator with a stop button is shown there. " +
+                        "Guardian has no silent or background screen recording.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            if (statusMessage != null) {
+                SectionCard { Text(statusMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             SectionCard {
                 Text("Session status", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    when (state) {
-                        ShareSessionState.IDLE -> "No active session."
-                        ShareSessionState.REQUESTED ->
-                            "Request sent. Waiting for the child device to accept Android's sharing dialog." +
-                                if (viewModel.firebaseConfigured) "" else
-                                    " (Firebase is not configured, so the request is queued on this device.)"
-                        ShareSessionState.ACTIVE -> "Session active."
-                        ShareSessionState.ENDED -> "Session ended."
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (state == ShareSessionState.REQUESTED || state == ShareSessionState.ACTIVE) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Duration: ${seconds / 60}:${String.format("%02d", seconds % 60)}",
-                        fontWeight = FontWeight.Bold,
-                        color = GuardianColors.SecondaryAccent
+                when {
+                    active -> {
+                        Text(
+                            "Near-live preview (about 1 frame/sec)",
+                            fontWeight = FontWeight.Bold,
+                            color = GuardianColors.Success
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Last frame " + Format.relativeTime(
+                                frame!!.updatedAtMillis, System.currentTimeMillis()
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        val currentBitmap = bitmap
+                        if (currentBitmap != null) {
+                            Image(
+                                bitmap = currentBitmap.asImageBitmap(),
+                                contentDescription = "Latest child screen frame",
+                                modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp)),
+                                contentScale = ContentScale.FillWidth
+                            )
+                        } else {
+                            Text(
+                                "Loading latest frame…",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    requested -> Text(
+                        "Request sent. Waiting for the child device to approve and accept " +
+                            "Android's screen-capture prompt." +
+                            if (viewModel.firebaseConfigured) "" else
+                                " (Firebase is not configured, so the request is queued on this device.)",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Live preview connects over the secure channel once Firebase/WebRTC is configured " +
-                            "for this project. The child-side capture service is included in Guardian Child.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
+                    frame != null -> Text(
+                        "Session ended. Last frame " + Format.relativeTime(
+                            frame!!.updatedAtMillis, System.currentTimeMillis()
+                        ) + ".",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    else -> Text(
+                        "No active session.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-            if (state == ShareSessionState.IDLE || state == ShareSessionState.ENDED) {
+            if (active || requested) {
                 PremiumButton(
-                    text = "Request screen sharing",
+                    text = if (active) "Stop session" else "Cancel request",
                     onClick = {
-                        viewModel.sendCommand("SCREEN_SHARE", "Parent requested a screen-sharing session")
-                        seconds = 0
-                        state = ShareSessionState.REQUESTED
+                        viewModel.stopScreenShare()
+                        requested = false
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Filled.Visibility
+                    modifier = Modifier.fillMaxWidth()
                 )
             } else {
                 PremiumButton(
-                    text = "Stop session",
+                    text = "Request screen sharing",
                     onClick = {
-                        viewModel.sendCommand("SCREEN_SHARE_STOP", "Parent stopped the screen-sharing session")
-                        state = ShareSessionState.ENDED
+                        viewModel.requestScreenShare()
+                        requested = true
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = Icons.Filled.Visibility
                 )
             }
         }
     }
 }
 
-enum class CallState { IDLE, CALLING, CONNECTED, ENDED }
-
 @Composable
 fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
-    var state by remember { mutableStateOf(CallState.IDLE) }
-    var seconds by remember { mutableIntStateOf(0) }
-    var micOn by remember { mutableStateOf(true) }
-    var cameraOn by remember { mutableStateOf(false) }
+    val callState by viewModel.callState.collectAsStateWithLifecycle()
+    val incomingCall by viewModel.incomingCall.collectAsStateWithLifecycle()
+    val toggles by viewModel.remoteToggles.collectAsStateWithLifecycle()
     var permissionMessage by remember { mutableStateOf<String?>(null) }
+    // "START" or "ACCEPT:<callId>" waiting on the microphone permission.
+    var pendingAction by remember { mutableStateOf<String?>(null) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    fun executeStart() {
+        permissionMessage = null
+        viewModel.callEngine.reset()
+        // Companion command so the child device shows an approval dialog.
+        viewModel.requestCall()
+        viewModel.callEngine.startCall()
+    }
+
+    fun executeAccept(callId: String) {
+        permissionMessage = null
+        viewModel.callEngine.acceptCall(callId)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        val granted = result.values.all { it }
-        permissionMessage = if (granted) {
-            "Microphone and camera permissions granted. They only activate during an accepted call."
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingAction
+        pendingAction = null
+        if (granted) {
+            when {
+                action == "START" -> executeStart()
+                action != null && action.startsWith("ACCEPT:") ->
+                    executeAccept(action.removePrefix("ACCEPT:"))
+            }
         } else {
-            "Some permissions were denied. Voice needs the microphone; video also needs the camera."
+            permissionMessage =
+                "Microphone permission is needed for a voice call. It only activates during an accepted call."
         }
     }
 
-    LaunchedEffect(state) {
-        if (state == CallState.CONNECTED) {
+    fun withMicPermission(action: String, run: () -> Unit) {
+        val granted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            run()
+        } else {
+            pendingAction = action
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    LaunchedEffect(callState.phase) {
+        if (callState.phase == CallPhase.CONNECTED) {
             while (true) {
+                nowMillis = System.currentTimeMillis()
                 delay(1000)
-                seconds += 1
             }
         }
     }
 
-    ScreenScaffold(title = "Voice & video call", onBack = onBack) {
+    val durationSeconds = if (callState.startedAtMillis > 0) {
+        ((nowMillis - callState.startedAtMillis) / 1000).coerceAtLeast(0)
+    } else {
+        0L
+    }
+
+    ScreenScaffold(title = "Voice call", onBack = onBack) {
         Column(
             Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val incoming = incomingCall
+            if (incoming != null && callState.phase == CallPhase.IDLE) {
+                SectionCard {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            Icons.Filled.Call,
+                            contentDescription = null,
+                            tint = GuardianColors.Success,
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Incoming call from the child device",
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            PremiumButton(
+                                text = "Accept",
+                                onClick = {
+                                    withMicPermission("ACCEPT:${incoming.callId}") {
+                                        executeAccept(incoming.callId)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.Filled.Call
+                            )
+                            SecondaryButton(
+                                text = "Reject",
+                                onClick = { viewModel.callEngine.rejectCall(incoming.callId) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
             SectionCard {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     Icon(
@@ -329,31 +451,50 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        when (state) {
-                            CallState.IDLE -> "Call the child device"
-                            CallState.CALLING -> "Calling… waiting for the child to accept"
-                            CallState.CONNECTED -> "Connected"
-                            CallState.ENDED -> "Call ended"
+                        when (callState.phase) {
+                            CallPhase.IDLE -> "Call the child device"
+                            CallPhase.RINGING_OUT -> "Calling… waiting for the child to accept"
+                            CallPhase.RINGING_IN -> "Incoming call"
+                            CallPhase.CONNECTING -> "Connecting…"
+                            CallPhase.CONNECTED -> "Connected"
+                            CallPhase.ENDED -> "Call ended"
+                            CallPhase.FAILED -> "Call failed"
                         },
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium
                     )
-                    if (state == CallState.CONNECTED) {
+                    if (callState.phase == CallPhase.CONNECTED) {
                         Text(
-                            "${seconds / 60}:${String.format("%02d", seconds % 60)}",
+                            "${durationSeconds / 60}:${String.format("%02d", durationSeconds % 60)}",
                             color = GuardianColors.SecondaryAccent,
                             fontWeight = FontWeight.Bold
                         )
                     }
+                    if (callState.message.isNotBlank() &&
+                        callState.phase != CallPhase.CONNECTED
+                    ) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            callState.message,
+                            color = if (callState.phase == CallPhase.FAILED) {
+                                GuardianColors.Danger
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Camera and microphone only activate during an explicitly accepted call. " +
-                            if (viewModel.firebaseConfigured) {
-                                "Media connects over the secure real-time channel."
+                        "Real WebRTC audio call. The microphone only turns on after the " +
+                            "call is accepted, and \"Connected\" is shown only when the " +
+                            "audio actually connects. " +
+                            if (toggles["callAutoAnswer"] == true) {
+                                "Auto-answer is ON on the child device."
                             } else {
-                                "Firebase/WebRTC is not configured on this build, so the call request is " +
-                                    "queued and media cannot connect yet — the controls below still manage the real call state."
-                            },
+                                "Auto-answer is off, so the child must approve the call on their phone."
+                            } +
+                            " Video calls are not in this version — voice messages are " +
+                            "available in Messages.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (permissionMessage != null) {
@@ -362,73 +503,45 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SecondaryButton(
-                    text = if (micOn) "Mic on" else "Mic off",
-                    onClick = { micOn = !micOn },
-                    modifier = Modifier.weight(1f)
-                )
-                SecondaryButton(
-                    text = if (cameraOn) "Camera on" else "Camera off",
-                    onClick = {
-                        cameraOn = !cameraOn
-                        if (cameraOn) {
-                            permissionLauncher.launch(
-                                arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
+
+            if (callState.phase == CallPhase.RINGING_OUT ||
+                callState.phase == CallPhase.CONNECTING ||
+                callState.phase == CallPhase.CONNECTED
             ) {
-                Icon(
-                    if (micOn) Icons.Filled.Mic else Icons.Filled.MicOff,
-                    contentDescription = if (micOn) "Microphone on" else "Microphone muted",
-                    tint = if (micOn) GuardianColors.Success else GuardianColors.Danger
-                )
-                Icon(
-                    if (cameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
-                    contentDescription = if (cameraOn) "Camera on" else "Camera off",
-                    tint = if (cameraOn) GuardianColors.Success else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        if (callState.muted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                        contentDescription = if (callState.muted) "Microphone muted" else "Microphone on",
+                        tint = if (callState.muted) GuardianColors.Danger else GuardianColors.Success
+                    )
+                    SecondaryButton(
+                        text = if (callState.muted) "Unmute" else "Mute",
+                        onClick = { viewModel.callEngine.setMuted(!callState.muted) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
-            when (state) {
-                CallState.IDLE, CallState.ENDED -> PremiumButton(
+
+            when (callState.phase) {
+                CallPhase.IDLE, CallPhase.ENDED, CallPhase.FAILED -> PremiumButton(
                     text = "Start call",
-                    onClick = {
-                        val micGranted = ContextCompat.checkSelfPermission(
-                            context, Manifest.permission.RECORD_AUDIO
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (!micGranted) {
-                            permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
-                        }
-                        viewModel.sendCommand("CALL", "Parent started a Guardian call")
-                        seconds = 0
-                        state = CallState.CALLING
-                    },
+                    onClick = { withMicPermission("START") { executeStart() } },
                     modifier = Modifier.fillMaxWidth(),
                     icon = Icons.Filled.Call
                 )
-                CallState.CALLING -> {
-                    SecondaryButton(
-                        text = "Mark connected (child accepted)",
-                        onClick = { state = CallState.CONNECTED },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                CallPhase.RINGING_OUT, CallPhase.RINGING_IN, CallPhase.CONNECTING ->
                     PremiumButton(
                         text = "Cancel call",
-                        onClick = { state = CallState.ENDED },
+                        onClick = { viewModel.callEngine.endCall() },
                         modifier = Modifier.fillMaxWidth(),
                         icon = Icons.Filled.CallEnd
                     )
-                }
-                CallState.CONNECTED -> PremiumButton(
+                CallPhase.CONNECTED -> PremiumButton(
                     text = "End call",
-                    onClick = { state = CallState.ENDED },
+                    onClick = { viewModel.callEngine.endCall() },
                     modifier = Modifier.fillMaxWidth(),
                     icon = Icons.Filled.CallEnd
                 )
@@ -440,6 +553,7 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 @Composable
 fun CommandsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     val commands by viewModel.commands.collectAsStateWithLifecycle()
+    val toggles by viewModel.remoteToggles.collectAsStateWithLifecycle()
     var messageText by remember { mutableStateOf("") }
     var reminderText by remember { mutableStateOf("Time for a break") }
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
@@ -450,12 +564,66 @@ fun CommandsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "Only platform-approved, visible actions. A command is never shown as completed " +
-                    "before the child device confirms it.",
+                "Only visible actions. Every command shows on the child device; if " +
+                    "auto-approve is off there, the child must approve it on their phone. " +
+                    "A command is never shown as completed before the child device confirms it.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (statusMessage != null) {
                 SectionCard { Text(statusMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            SectionCard {
+                Text("Child device actions", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Screenshot/photo/video: " +
+                        if (toggles["autoScreenshot"] == true || toggles["autoPhotoVideo"] == true) {
+                            "auto-approve is ON for some captures on the child device."
+                        } else {
+                            "auto-approve is off, so the child must approve each capture on their phone."
+                        },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SecondaryButton(
+                        text = "Flashlight on",
+                        onClick = { viewModel.flashlight(true) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryButton(
+                        text = "Flashlight off",
+                        onClick = { viewModel.flashlight(false) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SecondaryButton(
+                        text = "Request screenshot",
+                        onClick = { viewModel.requestScreenshot() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryButton(
+                        text = "Request photo",
+                        onClick = { viewModel.requestPhoto() },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SecondaryButton(
+                        text = "Request video",
+                        onClick = { viewModel.requestVideo() },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SecondaryButton(
+                        text = "Sync gallery index",
+                        onClick = { viewModel.requestGallerySync() },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
             SectionCard {
                 Text("Send a visible message", fontWeight = FontWeight.SemiBold)
@@ -517,36 +685,109 @@ fun CommandsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 Text("No commands yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 commands.forEach { command ->
-                    SectionCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(command.type, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    command.payload,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                Text(
-                                    Format.relativeTime(command.createdAtMillis, System.currentTimeMillis()),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                            Text(
-                                command.status,
-                                color = when (command.status) {
-                                    "Completed" -> GuardianColors.Success
-                                    "Failed" -> GuardianColors.Danger
-                                    "Processing" -> Color(0xFF3D8BFF)
-                                    else -> GuardianColors.Warning
-                                },
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    }
+                    CommandHistoryItem(command = command, viewModel = viewModel)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewModel) {
+    val payloadParts = command.payload.split("|")
+    val isGalleryVideo = command.type == "GALLERY_DOWNLOAD" && payloadParts.getOrNull(1) == "1"
+    val urlPath = command.resultUrl.substringBefore("?").lowercase()
+    val looksLikeVideo = command.type == "VIDEO_REQUEST" || isGalleryVideo ||
+        urlPath.endsWith(".mp4") || urlPath.endsWith(".mov") || urlPath.endsWith(".webm")
+    val isImageResult = command.resultUrl.isNotBlank() && !looksLikeVideo &&
+        command.type in setOf("SCREENSHOT_REQUEST", "PHOTO_REQUEST", "GALLERY_DOWNLOAD")
+
+    val downloadName: String
+    val downloadMime: String
+    when (command.type) {
+        "SCREENSHOT_REQUEST" -> {
+            downloadName = "guardian-screenshot-${command.createdAtMillis}.jpg"
+            downloadMime = "image/jpeg"
+        }
+        "PHOTO_REQUEST" -> {
+            downloadName = "guardian-photo-${command.createdAtMillis}.jpg"
+            downloadMime = "image/jpeg"
+        }
+        "VIDEO_REQUEST" -> {
+            downloadName = "guardian-video-${command.createdAtMillis}.mp4"
+            downloadMime = "video/mp4"
+        }
+        "GALLERY_DOWNLOAD" -> {
+            downloadName = payloadParts.getOrNull(2)?.takeIf { it.isNotBlank() }
+                ?: "guardian-gallery-${command.createdAtMillis}"
+            downloadMime = payloadParts.getOrNull(3)?.takeIf { it.isNotBlank() }
+                ?: if (looksLikeVideo) "video/mp4" else "image/jpeg"
+        }
+        else -> {
+            downloadName = "guardian-result-${command.createdAtMillis}"
+            downloadMime = "application/octet-stream"
+        }
+    }
+
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(command.type, fontWeight = FontWeight.SemiBold)
+                if (command.payload.isNotBlank()) {
+                    Text(
+                        command.payload,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Text(
+                    Format.relativeTime(command.createdAtMillis, System.currentTimeMillis()),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            Text(
+                command.status,
+                color = when (command.status) {
+                    "Completed" -> GuardianColors.Success
+                    "Failed" -> GuardianColors.Danger
+                    "Processing" -> Color(0xFF3D8BFF)
+                    else -> GuardianColors.Warning
+                },
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
+        if (command.resultText.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(command.resultText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (isImageResult) {
+            val bitmap by produceState<Bitmap?>(null, command.resultUrl) {
+                value = DeviceActions.loadBitmapFromUrl(command.resultUrl)
+            }
+            val preview = bitmap
+            if (preview != null) {
+                Spacer(Modifier.height(12.dp))
+                Image(
+                    bitmap = preview.asImageBitmap(),
+                    contentDescription = "Result of ${command.type}",
+                    modifier = Modifier.fillMaxWidth()
+                        .height(240.dp)
+                        .clip(RoundedCornerShape(12.dp)),
+                    contentScale = ContentScale.Fit
+                )
+            }
+        }
+        if (command.resultUrl.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            SecondaryButton(
+                text = if (looksLikeVideo) "Download video" else "Download",
+                onClick = {
+                    viewModel.downloadResult(command.resultUrl, downloadName, downloadMime)
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

@@ -52,6 +52,9 @@ interface LocationDao {
     @Insert
     suspend fun insert(record: LocationRecord)
 
+    @Query("SELECT COUNT(*) FROM location_records WHERE remoteId = :remoteId AND remoteId != ''")
+    suspend fun countByRemoteId(remoteId: String): Int
+
     @Query("DELETE FROM location_records WHERE recordedAtMillis < :cutoffMillis")
     suspend fun deleteOlderThan(cutoffMillis: Long)
 }
@@ -84,6 +87,12 @@ interface MessageDao {
 
     @Query("UPDATE guardian_messages SET synced = 1 WHERE id = :id")
     suspend fun markSynced(id: Long)
+
+    @Query("UPDATE guardian_messages SET synced = 1, remoteId = :remoteId WHERE id = :id")
+    suspend fun markSyncedRemote(id: Long, remoteId: String)
+
+    @Query("SELECT COUNT(*) FROM guardian_messages WHERE remoteId = :remoteId AND remoteId != ''")
+    suspend fun countByRemoteId(remoteId: String): Int
 }
 
 @Dao
@@ -99,6 +108,9 @@ interface AlertDao {
 
     @Query("UPDATE safety_alerts SET read = 1")
     suspend fun markAllRead()
+
+    @Query("SELECT COUNT(*) FROM safety_alerts WHERE remoteId = :remoteId AND remoteId != ''")
+    suspend fun countByRemoteId(remoteId: String): Int
 }
 
 @Dao
@@ -111,6 +123,15 @@ interface RemoteCommandDao {
 
     @Query("UPDATE remote_commands SET status = :status, updatedAtMillis = :now WHERE id = :id")
     suspend fun updateStatus(id: Long, status: String, now: Long)
+
+    @Query("UPDATE remote_commands SET remoteId = :remoteId WHERE id = :id")
+    suspend fun setRemoteId(id: Long, remoteId: String)
+
+    @Query("SELECT * FROM remote_commands WHERE remoteId = :remoteId AND remoteId != '' LIMIT 1")
+    suspend fun findByRemoteId(remoteId: String): RemoteCommand?
+
+    @Update
+    suspend fun update(command: RemoteCommand)
 }
 
 @Dao
@@ -165,4 +186,28 @@ interface VaultDao {
 
     @Delete
     suspend fun delete(item: VaultItem)
+}
+
+@Dao
+interface GalleryDao {
+    @Query("SELECT * FROM gallery_items ORDER BY dateAddedMillis DESC LIMIT 300")
+    fun observeAll(): Flow<List<GalleryItem>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<GalleryItem>)
+
+    @Query("DELETE FROM gallery_items")
+    suspend fun clear()
+}
+
+@Dao
+interface SyncedAppDao {
+    @Query("SELECT * FROM synced_apps ORDER BY label ASC")
+    fun observeAll(): Flow<List<SyncedApp>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(apps: List<SyncedApp>)
+
+    @Query("DELETE FROM synced_apps")
+    suspend fun clear()
 }

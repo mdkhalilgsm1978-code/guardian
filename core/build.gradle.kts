@@ -53,6 +53,8 @@ dependencies {
     api(libs.firebase.auth)
     api(libs.firebase.firestore)
     api(libs.firebase.messaging)
+    api(libs.firebase.storage)
+    api(libs.webrtc)
     api(libs.firebase.appcheck.playintegrity)
     api(libs.play.services.location)
     api(libs.play.services.code.scanner)

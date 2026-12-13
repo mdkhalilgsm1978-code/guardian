@@ -2,10 +2,10 @@ package com.guardian.parental.child.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,15 +27,23 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -48,18 +55,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -68,6 +77,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.guardian.core.call.CallPhase
+import com.guardian.core.data.RemoteCommand
 import com.guardian.core.designsystem.ConfirmationDialog
 import com.guardian.core.designsystem.ConnectionIndicator
 import com.guardian.core.designsystem.DeviceConnectionStatus
@@ -94,6 +105,7 @@ import com.guardian.core.ui.VaultScreen
 import com.guardian.parental.child.service.ScreenShareService
 import com.guardian.parental.child.viewmodel.ChildViewModel
 import kotlinx.coroutines.delay
+import java.io.File
 
 object ChildRoutes {
     const val SPLASH = "splash"
@@ -112,12 +124,204 @@ private val bottomRoutes = listOf(
     ChildRoutes.HOME, ChildRoutes.MESSAGES, ChildRoutes.VAULT, ChildRoutes.SETTINGS
 )
 
+private fun hasMicPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+        PackageManager.PERMISSION_GRANTED
+
+private fun approvalIcon(type: String): ImageVector = when (type) {
+    "PHOTO_REQUEST" -> Icons.Filled.CameraAlt
+    "VIDEO_REQUEST" -> Icons.Filled.Videocam
+    "CALL_REQUEST", "CALL" -> Icons.Filled.Call
+    "FLASHLIGHT_ON", "FLASHLIGHT_OFF", "FLASHLIGHT_TOGGLE" -> Icons.Filled.FlashlightOn
+    "GALLERY_SYNC", "GALLERY_DOWNLOAD" -> Icons.Filled.PhotoLibrary
+    else -> Icons.Filled.Shield
+}
+
+private fun approvalExplanation(command: RemoteCommand): String = when (command.type) {
+    "SCREENSHOT_REQUEST" ->
+        "Your parent wants one screenshot of this phone's screen. It only happens if you approve " +
+            "and then accept Android's screen-capture prompt. You can also turn on auto-approve in Settings."
+    "PHOTO_REQUEST" ->
+        "Your parent wants a photo. The camera only opens if you approve, and you take the photo yourself."
+    "VIDEO_REQUEST" ->
+        "Your parent wants a video. The camera only opens if you approve, and you record it yourself."
+    "SCREEN_SHARE_REQUEST", "SCREEN_SHARE" ->
+        "Your parent wants to see this phone's screen live. It only starts if you approve and accept " +
+            "Android's screen-capture prompt. A notification with Stop stays visible the whole time."
+    "CALL_REQUEST", "CALL" ->
+        "Your parent wants a voice call. The microphone only turns on if you approve."
+    "FLASHLIGHT_ON", "FLASHLIGHT_OFF", "FLASHLIGHT_TOGGLE" ->
+        "Your parent wants to change the flashlight. A notification stays visible while it is on. " +
+            "You can allow this automatically in Settings > Remote features."
+    "OPEN_APP" -> {
+        val label = command.payload.split("|", limit = 2).getOrNull(1)
+            ?.ifBlank { null } ?: command.payload.substringBefore("|")
+        "Your parent wants to open \"$label\" on this phone."
+    }
+    "GALLERY_SYNC" ->
+        "Your parent wants your gallery index (photo/video names and thumbnails). Originals stay on " +
+            "this phone. This needs the media permission you grant in Guardian Child."
+    "GALLERY_DOWNLOAD" -> {
+        val name = command.payload.split("|").let { parts ->
+            if (parts.size >= 5) parts.subList(2, parts.size - 2).joinToString("|") else "a gallery file"
+        }
+        "Your parent wants to download \"$name\" from your gallery."
+    }
+    else -> "Your parent sent a request. It only happens if you approve."
+}
+
 @Composable
 fun ChildApp(viewModel: ChildViewModel) {
+    val context = LocalContext.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val pairedParent by viewModel.pairedParentName.collectAsStateWithLifecycle()
+    val pendingApproval by viewModel.pendingApproval.collectAsStateWithLifecycle()
+    val autoAction by viewModel.autoAction.collectAsStateWithLifecycle()
+
+    // Command currently going through a system launcher (consent/camera/mic).
+    var activeCommand by remember { mutableStateOf<RemoteCommand?>(null) }
+    var activeCaptureFile by remember { mutableStateOf<File?>(null) }
+    var projectionMode by remember { mutableStateOf<String?>(null) } // screenshot | share
+
+    val mediaProjectionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val command = activeCommand
+        val mode = projectionMode
+        activeCommand = null
+        projectionMode = null
+        if (command != null) {
+            if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+                if (mode == "screenshot") {
+                    // Service captures one frame, uploads, reports, then stops.
+                    ScreenShareService.startScreenshot(
+                        context, result.resultCode, result.data!!, command.remoteId
+                    )
+                } else {
+                    ScreenShareService.start(context, result.resultCode, result.data!!)
+                    viewModel.reportResult(
+                        command, "Completed",
+                        resultText = "Screen sharing started on child device (visible notification with Stop)."
+                    )
+                }
+            } else {
+                viewModel.reportResult(
+                    command, "Failed",
+                    resultText = "Declined/cancelled on child device."
+                )
+            }
+        }
+    }
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        val command = activeCommand
+        val file = activeCaptureFile
+        activeCommand = null
+        activeCaptureFile = null
+        if (command != null && file != null) {
+            if (success) {
+                viewModel.uploadCapture(command, file, "image/jpeg")
+            } else {
+                viewModel.reportResult(
+                    command, "Failed",
+                    resultText = "Declined/cancelled on child device."
+                )
+            }
+        }
+    }
+    val captureVideoLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CaptureVideo()
+    ) { success ->
+        val command = activeCommand
+        val file = activeCaptureFile
+        activeCommand = null
+        activeCaptureFile = null
+        if (command != null && file != null) {
+            if (success) {
+                viewModel.uploadCapture(command, file, "video/mp4")
+            } else {
+                viewModel.reportResult(
+                    command, "Failed",
+                    resultText = "Declined/cancelled on child device."
+                )
+            }
+        }
+    }
+    val micLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val command = activeCommand
+        activeCommand = null
+        if (command != null) {
+            if (granted) {
+                viewModel.approveCallRequest(command)
+            } else {
+                viewModel.reportResult(
+                    command, "Failed",
+                    resultText = "Microphone permission denied on child device."
+                )
+                viewModel.setStatusMessage("Microphone permission denied, so the call was not answered.")
+            }
+        }
+    }
+
+    /** Launches the system UI for a capture/share/call command (dialog or auto). */
+    fun startCommandFlow(command: RemoteCommand) {
+        try {
+            when (command.type) {
+                "SCREENSHOT_REQUEST", "SCREEN_SHARE_REQUEST", "SCREEN_SHARE" -> {
+                    activeCommand = command
+                    projectionMode = if (command.type == "SCREENSHOT_REQUEST") "screenshot" else "share"
+                    val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE)
+                        as MediaProjectionManager
+                    mediaProjectionLauncher.launch(manager.createScreenCaptureIntent())
+                }
+                "PHOTO_REQUEST", "VIDEO_REQUEST" -> {
+                    val isVideo = command.type == "VIDEO_REQUEST"
+                    val dir = File(context.cacheDir, "captures").apply { mkdirs() }
+                    val file = File(
+                        dir,
+                        if (isVideo) "video-${System.currentTimeMillis()}.mp4"
+                        else "photo-${System.currentTimeMillis()}.jpg"
+                    )
+                    val uri = FileProvider.getUriForFile(
+                        context, "${context.packageName}.fileprovider", file
+                    )
+                    activeCommand = command
+                    activeCaptureFile = file
+                    if (isVideo) captureVideoLauncher.launch(uri) else takePictureLauncher.launch(uri)
+                }
+                "CALL_REQUEST", "CALL" -> {
+                    if (hasMicPermission(context)) {
+                        viewModel.approveCallRequest(command)
+                    } else {
+                        activeCommand = command
+                        micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
+                else -> viewModel.executeApprovedCommand(command)
+            }
+        } catch (e: Exception) {
+            activeCommand = null
+            activeCaptureFile = null
+            projectionMode = null
+            viewModel.reportResult(
+                command, "Failed",
+                resultText = "Could not open the system screen on child device: ${e.message ?: "unknown error"}. " +
+                    "Open Guardian Child and ask your parent to try again."
+            )
+        }
+    }
+
+    // Standing-consent auto path: skip our dialog, launch system UI directly.
+    LaunchedEffect(autoAction) {
+        val command = autoAction ?: return@LaunchedEffect
+        viewModel.consumeAutoAction()
+        startCommandFlow(command)
+    }
 
     Scaffold(
         bottomBar = {
@@ -190,7 +394,8 @@ fun ChildApp(viewModel: ChildViewModel) {
                         messages = messages,
                         myRole = "CHILD",
                         onSend = { viewModel.sendMessage(it) },
-                        cloudConfigured = viewModel.firebaseConfigured
+                        cloudConfigured = viewModel.firebaseConfigured,
+                        onSendVoice = { file, durationSec -> viewModel.sendVoice(file, durationSec) }
                     )
                 }
             }
@@ -232,7 +437,7 @@ fun ChildApp(viewModel: ChildViewModel) {
                 }
             }
             composable(ChildRoutes.CALL) {
-                IncomingCallScreen(onBack = { navController.popBackStack() })
+                IncomingCallScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
             }
             composable(ChildRoutes.PRIVACY) {
                 Column {
@@ -248,6 +453,26 @@ fun ChildApp(viewModel: ChildViewModel) {
             }
         }
     }
+
+    // Approval dialog at the root: visible on any screen, never auto-executed.
+    val pending = pendingApproval
+    if (pending != null) {
+        AlertDialog(
+            onDismissRequest = { viewModel.denyPendingApproval() },
+            icon = { Icon(approvalIcon(pending.type), contentDescription = null) },
+            title = { Text(ChildViewModel.approvalTitle(pending.type)) },
+            text = { Text(approvalExplanation(pending)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.clearPendingApproval()
+                    startCommandFlow(pending)
+                }) { Text("Approve") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.denyPendingApproval() }) { Text("Deny") }
+            }
+        )
+    }
 }
 
 private fun androidx.navigation.NavController.navigateTopLevel(route: String) {
@@ -261,10 +486,14 @@ private fun androidx.navigation.NavController.navigateTopLevel(route: String) {
 @Composable
 fun SetupScreen(viewModel: ChildViewModel, onPaired: () -> Unit) {
     val context = LocalContext.current
+    val signedInEmail by viewModel.signedInEmail.collectAsStateWithLifecycle()
     var code by remember { mutableStateOf("") }
     var parentName by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
@@ -286,6 +515,34 @@ fun SetupScreen(viewModel: ChildViewModel, onPaired: () -> Unit) {
             label = { Text("Parent's name") },
             modifier = Modifier.fillMaxWidth(), singleLine = true
         )
+        if (signedInEmail != null) {
+            SectionCard {
+                Text("Signed in as $signedInEmail", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "This phone is already signed in with the parent account, so live sync can start after pairing.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else if (viewModel.firebaseConfigured) {
+            Text(
+                "Sign in with the same parent account used in the Parent app:",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = email, onValueChange = { email = it },
+                label = { Text("Parent's email") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                modifier = Modifier.fillMaxWidth(), singleLine = true
+            )
+            OutlinedTextField(
+                value = password, onValueChange = { password = it },
+                label = { Text("Parent's password") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth(), singleLine = true
+            )
+        }
         OutlinedTextField(
             value = code,
             onValueChange = { code = it.filter { c -> c.isDigit() }.take(6) },
@@ -320,15 +577,18 @@ fun SetupScreen(viewModel: ChildViewModel, onPaired: () -> Unit) {
             modifier = Modifier.fillMaxWidth()
         )
         PremiumButton(
-            text = "Approve pairing",
+            text = if (busy) "Pairing…" else "Approve pairing",
             onClick = {
-                viewModel.approvePairing(code, parentName) { success, text ->
+                busy = true
+                viewModel.approvePairing(code, parentName, email, password) { success, text ->
+                    busy = false
                     message = text
                     isError = !success
                     if (success) onPaired()
                 }
             },
             modifier = Modifier.fillMaxWidth(),
+            enabled = !busy,
             icon = Icons.Filled.Check
         )
         Text(
@@ -340,10 +600,66 @@ fun SetupScreen(viewModel: ChildViewModel, onPaired: () -> Unit) {
 }
 
 @Composable
+private fun SignInCard(viewModel: ChildViewModel) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    SectionCard {
+        Text("Sign in to start live sync", fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "This device is paired but not signed in. Sign in with the same parent account " +
+                "used in the Parent app so messages, calls and requests can reach this phone.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = email, onValueChange = { email = it },
+            label = { Text("Parent's email") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            modifier = Modifier.fillMaxWidth(), singleLine = true
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = password, onValueChange = { password = it },
+            label = { Text("Parent's password") },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(), singleLine = true
+        )
+        if (message != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(message!!, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.height(12.dp))
+        PremiumButton(
+            text = if (busy) "Signing in…" else "Sign in",
+            onClick = {
+                busy = true
+                viewModel.signInParent(email, password) { _, text ->
+                    busy = false
+                    message = text
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !busy
+        )
+    }
+}
+
+private fun formatCallDuration(startedAtMillis: Long, nowMillis: Long): String {
+    if (startedAtMillis <= 0L) return "0:00"
+    val seconds = ((nowMillis - startedAtMillis) / 1000).coerceAtLeast(0)
+    return "${seconds / 60}:${String.format("%02d", seconds % 60)}"
+}
+
+@Composable
 fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
     val context = LocalContext.current
     val info by viewModel.deviceInfo.collectAsStateWithLifecycle()
     val parentName by viewModel.pairedParentName.collectAsStateWithLifecycle()
+    val signedInEmail by viewModel.signedInEmail.collectAsStateWithLifecycle()
     val locationSharing by viewModel.locationSharingEnabled.collectAsStateWithLifecycle()
     val latestLocation by viewModel.latestLocation.collectAsStateWithLifecycle()
     val todayMinutes by viewModel.todayUsageMinutes.collectAsStateWithLifecycle()
@@ -353,8 +669,16 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val isSharingScreen by ScreenShareService.isSharing.collectAsStateWithLifecycle()
     val frames by ScreenShareService.framesCaptured.collectAsStateWithLifecycle()
+    val flashlightOn by viewModel.flashlightOn.collectAsStateWithLifecycle()
+    val galleryStatus by viewModel.galleryStatus.collectAsStateWithLifecycle()
+    val galleryItems by viewModel.galleryItems.collectAsStateWithLifecycle()
+    val incomingCall by viewModel.incomingCall.collectAsStateWithLifecycle()
+    val callState by viewModel.callState.collectAsStateWithLifecycle()
+    val remotePaused by viewModel.remotePaused.collectAsStateWithLifecycle()
+    val gallerySharing by viewModel.gallerySharing.collectAsStateWithLifecycle()
 
     var locationPermission by remember { mutableStateOf(viewModel.hasLocationPermission) }
+    var mediaPermission by remember { mutableStateOf(viewModel.hasMediaPermission) }
     var notificationPermission by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -366,6 +690,8 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
         )
     }
     var showSosConfirm by remember { mutableStateOf(false) }
+    var micAction by remember { mutableStateOf<String?>(null) } // accept | start
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     val locationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -376,6 +702,18 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> notificationPermission = granted }
+    val mediaLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        mediaPermission = result.values.any { it } || viewModel.hasMediaPermission
+        viewModel.setStatusMessage(
+            if (mediaPermission) {
+                "Media permission granted. Tap \"Share gallery index\" when you are ready."
+            } else {
+                "Media permission not granted, so your gallery stays private."
+            }
+        )
+    }
     val mediaProjectionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -383,8 +721,52 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
             ScreenShareService.start(context, result.resultCode, result.data!!)
         }
     }
+    val micLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = micAction
+        micAction = null
+        if (!granted) {
+            viewModel.setStatusMessage("Microphone permission denied, so the call cannot start.")
+        } else if (action == "accept") {
+            viewModel.acceptCallUi()
+            navigate(ChildRoutes.CALL)
+        } else if (action == "start") {
+            viewModel.startCallToParent()
+            navigate(ChildRoutes.CALL)
+        }
+    }
 
-    LaunchedEffect(Unit) { viewModel.refresh() }
+    fun acceptCallWithMic() {
+        if (hasMicPermission(context)) {
+            viewModel.acceptCallUi()
+            navigate(ChildRoutes.CALL)
+        } else {
+            micAction = "accept"
+            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun startCallWithMic() {
+        if (hasMicPermission(context)) {
+            viewModel.startCallToParent()
+            navigate(ChildRoutes.CALL)
+        } else {
+            micAction = "start"
+            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.refresh()
+        mediaPermission = viewModel.hasMediaPermission
+    }
+    LaunchedEffect(callState.phase) {
+        while (callState.phase == CallPhase.CONNECTED || callState.phase == CallPhase.CONNECTING) {
+            nowMillis = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
@@ -396,7 +778,8 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("Hi! You're protected", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    "Connected parent: ${parentName ?: "not paired"}",
+                    "Connected parent: ${parentName ?: "not paired"}" +
+                        (signedInEmail?.let { " • $it" } ?: ""),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -408,7 +791,7 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
             )
         }
 
-        if (locationSharing || isSharingScreen) {
+        if (locationSharing || isSharingScreen || remotePaused || gallerySharing) {
             Row(
                 Modifier.fillMaxWidth()
                     .background(GuardianColors.Warning.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
@@ -419,13 +802,83 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     buildString {
+                        if (remotePaused) append("Remote features are PAUSED. ")
                         if (locationSharing) append("Location sharing is ON. ")
+                        if (gallerySharing) append("Gallery sharing is ON. ")
                         if (isSharingScreen) append("Screen sharing is ON ($frames frames). ")
-                        append("You can stop sharing below at any time.")
+                        append("You can change these in Settings at any time.")
                     },
                     color = GuardianColors.Warning,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+        }
+
+        if (signedInEmail == null && viewModel.firebaseConfigured) {
+            SignInCard(viewModel)
+        }
+
+        if (incomingCall != null && callState.phase == CallPhase.IDLE) {
+            SectionCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Call, contentDescription = null, tint = GuardianColors.Accent)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Parent is calling…", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Microphone only turns on if you accept.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PremiumButton(
+                        text = "Accept",
+                        onClick = { acceptCallWithMic() },
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Filled.Call
+                    )
+                    SecondaryButton(
+                        text = "Reject",
+                        onClick = { viewModel.rejectCallUi() },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        if (callState.phase == CallPhase.RINGING_OUT ||
+            callState.phase == CallPhase.CONNECTING ||
+            callState.phase == CallPhase.CONNECTED
+        ) {
+            SectionCard {
+                Text(
+                    when (callState.phase) {
+                        CallPhase.RINGING_OUT -> "Calling parent…"
+                        CallPhase.CONNECTING -> "Connecting call…"
+                        else -> "In call with parent • " +
+                            formatCallDuration(callState.startedAtMillis, nowMillis)
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+                if (callState.message.isNotBlank()) {
+                    Text(callState.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SecondaryButton(
+                        text = if (callState.muted) "Unmute" else "Mute",
+                        onClick = { viewModel.setCallMuted(!callState.muted) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    PremiumButton(
+                        text = "End call",
+                        onClick = { viewModel.endCall() },
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Filled.CallEnd
+                    )
+                }
             }
         }
 
@@ -495,13 +948,111 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
         )
 
         SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (flashlightOn) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
+                    contentDescription = null,
+                    tint = GuardianColors.Accent
+                )
+                Spacer(Modifier.width(12.dp))
+                Text("Flashlight", fontWeight = FontWeight.SemiBold)
+            }
+            SettingToggleRow(
+                title = if (flashlightOn) "Flashlight is ON" else "Flashlight is OFF",
+                subtitle = "Turn it off here anytime, even if your parent turned it on",
+                checked = flashlightOn,
+                onCheckedChange = { viewModel.setFlashlightLocal(it) }
+            )
+        }
+
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.PhotoLibrary, contentDescription = null, tint = GuardianColors.Accent)
+                Spacer(Modifier.width(12.dp))
+                Text("Gallery", fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                when {
+                    !mediaPermission ->
+                        "Media permission is not granted, so your gallery stays private. " +
+                            "Grant it only if you want to share your gallery index with your parent."
+                    gallerySharing ->
+                        "Media permission granted and Gallery sharing is ON in Settings, so your parent " +
+                            "can sync the index and request files. Originals upload only for requested items."
+                    else ->
+                        "Media permission granted. Gallery sharing is OFF in Settings, so parent requests " +
+                            "ask you first. You can share the index yourself below."
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (galleryItems.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "${galleryItems.size} photo(s)/video(s) in the shared index.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            if (galleryStatus != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    galleryStatus!!,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            if (!mediaPermission) {
+                SecondaryButton(
+                    text = "Grant photo/video permission",
+                    onClick = {
+                        mediaLauncher.launch(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                arrayOf(
+                                    Manifest.permission.READ_MEDIA_IMAGES,
+                                    Manifest.permission.READ_MEDIA_VIDEO
+                                )
+                            } else {
+                                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                            }
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            SecondaryButton(
+                text = "Share gallery index",
+                onClick = {
+                    if (!mediaPermission) {
+                        mediaLauncher.launch(
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                arrayOf(
+                                    Manifest.permission.READ_MEDIA_IMAGES,
+                                    Manifest.permission.READ_MEDIA_VIDEO
+                                )
+                            } else {
+                                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                            }
+                        )
+                    } else {
+                        viewModel.syncGallery()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        SectionCard {
             Text("Screen sharing", fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(
                 if (isSharingScreen) {
                     "Sharing is ON. A notification with a Stop button is always visible."
                 } else {
-                    "Off. Sharing only starts when you tap below and accept Android's permission dialog."
+                    "Off. Sharing only starts when you tap below (or approve a parent request) " +
+                        "and accept Android's permission dialog."
                 },
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -516,7 +1067,7 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
                 SecondaryButton(
                     text = "Start screen sharing",
                     onClick = {
-                        val manager = context.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE)
+                        val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE)
                             as MediaProjectionManager
                         mediaProjectionLauncher.launch(manager.createScreenCaptureIntent())
                     },
@@ -525,20 +1076,15 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
             }
         }
 
-        SecondaryButton(
-            text = "Preview incoming call screen",
-            onClick = { navigate(ChildRoutes.CALL) },
-            modifier = Modifier.fillMaxWidth()
+        PremiumButton(
+            text = "Call parent",
+            onClick = { startCallWithMic() },
+            modifier = Modifier.fillMaxWidth(),
+            icon = Icons.Filled.Call
         )
         SecondaryButton(
-            text = "Call parent",
-            onClick = {
-                try {
-                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:")))
-                } catch (e: Exception) {
-                    // No dialer available.
-                }
-            },
+            text = "Open call screen",
+            onClick = { navigate(ChildRoutes.CALL) },
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -580,6 +1126,23 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
                         Manifest.permission.ACCESS_FINE_LOCATION,
                         Manifest.permission.ACCESS_COARSE_LOCATION
                     )
+                )
+            }
+        )
+        PermissionStatusCard(
+            title = "Photos & videos",
+            description = "Lets you share your gallery index when you choose to.",
+            granted = mediaPermission,
+            onRequest = {
+                mediaLauncher.launch(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        arrayOf(
+                            Manifest.permission.READ_MEDIA_IMAGES,
+                            Manifest.permission.READ_MEDIA_VIDEO
+                        )
+                    } else {
+                        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+                    }
                 )
             }
         )
@@ -629,20 +1192,53 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
     }
 }
 
-enum class IncomingCallState { RINGING, CONNECTED, ENDED }
-
 @Composable
-fun IncomingCallScreen(onBack: () -> Unit) {
-    var state by remember { mutableStateOf(IncomingCallState.RINGING) }
-    var seconds by remember { mutableIntStateOf(0) }
-    LaunchedEffect(state) {
-        if (state == IncomingCallState.CONNECTED) {
-            while (true) {
-                delay(1000)
-                seconds += 1
-            }
+fun IncomingCallScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val incomingCall by viewModel.incomingCall.collectAsStateWithLifecycle()
+    val callState by viewModel.callState.collectAsStateWithLifecycle()
+    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    var micAction by remember { mutableStateOf<String?>(null) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val micLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = micAction
+        micAction = null
+        if (!granted) {
+            viewModel.setStatusMessage("Microphone permission denied, so the call cannot start.")
+        } else if (action == "accept") {
+            viewModel.acceptCallUi()
+        } else if (action == "start") {
+            viewModel.startCallToParent()
         }
     }
+
+    fun acceptWithMic() {
+        if (hasMicPermission(context)) viewModel.acceptCallUi()
+        else {
+            micAction = "accept"
+            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun startWithMic() {
+        if (hasMicPermission(context)) viewModel.startCallToParent()
+        else {
+            micAction = "start"
+            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    LaunchedEffect(callState.phase) {
+        while (callState.phase == CallPhase.CONNECTED) {
+            nowMillis = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+
+    val ringing = incomingCall != null && callState.phase == CallPhase.IDLE
     Column {
         GuardianTopBar(title = "Guardian call", onBack = onBack)
         Column(
@@ -653,43 +1249,104 @@ fun IncomingCallScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(32.dp))
             GuardianLogo(sizeDp = 96)
             Text(
-                when (state) {
-                    IncomingCallState.RINGING -> "Parent is calling…"
-                    IncomingCallState.CONNECTED -> "Connected • ${seconds / 60}:${String.format("%02d", seconds % 60)}"
-                    IncomingCallState.ENDED -> "Call ended"
+                when {
+                    ringing -> "Parent is calling…"
+                    callState.phase == CallPhase.RINGING_OUT -> "Calling parent…"
+                    callState.phase == CallPhase.CONNECTING -> "Connecting…"
+                    callState.phase == CallPhase.CONNECTED ->
+                        "Connected • ${formatCallDuration(callState.startedAtMillis, nowMillis)}"
+                    callState.phase == CallPhase.ENDED -> "Call ended"
+                    callState.phase == CallPhase.FAILED -> "Call failed"
+                    else -> "No incoming call"
                 },
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                "Microphone and camera only turn on if you accept. Nothing is recorded secretly.",
+                callState.message.ifBlank {
+                    "Microphone only turns on if you accept or start a call. Nothing is recorded secretly."
+                },
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            when (state) {
-                IncomingCallState.RINGING -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (statusMessage != null) {
+                Text(statusMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            when {
+                ringing || callState.phase == CallPhase.RINGING_IN -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PremiumButton(
+                            text = "Accept",
+                            onClick = { acceptWithMic() },
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Filled.Call
+                        )
+                        SecondaryButton(
+                            text = "Reject",
+                            onClick = { viewModel.rejectCallUi() },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                callState.phase == CallPhase.RINGING_OUT ||
+                    callState.phase == CallPhase.CONNECTING ||
+                    callState.phase == CallPhase.CONNECTED -> {
+                    if (callState.phase == CallPhase.CONNECTED) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                if (callState.muted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                                contentDescription = null,
+                                tint = GuardianColors.Accent
+                            )
+                            Text(if (callState.muted) "You are muted" else "Microphone is on")
+                        }
+                        SecondaryButton(
+                            text = if (callState.muted) "Unmute" else "Mute",
+                            onClick = { viewModel.setCallMuted(!callState.muted) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     PremiumButton(
-                        text = "Accept",
-                        onClick = { state = IncomingCallState.CONNECTED },
-                        modifier = Modifier.weight(1f),
+                        text = "End call",
+                        onClick = { viewModel.endCall() },
+                        modifier = Modifier.fillMaxWidth(),
+                        icon = Icons.Filled.CallEnd
+                    )
+                }
+                callState.phase == CallPhase.ENDED || callState.phase == CallPhase.FAILED -> {
+                    PremiumButton(
+                        text = "Call parent",
+                        onClick = {
+                            viewModel.resetCall()
+                            startWithMic()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
                         icon = Icons.Filled.Call
                     )
                     SecondaryButton(
-                        text = "Reject",
-                        onClick = { state = IncomingCallState.ENDED },
-                        modifier = Modifier.weight(1f)
+                        text = "Back",
+                        onClick = {
+                            viewModel.resetCall()
+                            onBack()
+                        },
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-                IncomingCallState.CONNECTED -> PremiumButton(
-                    text = "End call",
-                    onClick = { state = IncomingCallState.ENDED },
-                    modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Filled.CallEnd
-                )
-                IncomingCallState.ENDED -> SecondaryButton(
-                    text = "Back",
-                    onClick = onBack,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                else -> {
+                    PremiumButton(
+                        text = "Call parent",
+                        onClick = { startWithMic() },
+                        modifier = Modifier.fillMaxWidth(),
+                        icon = Icons.Filled.Call
+                    )
+                    SecondaryButton(
+                        text = "Back",
+                        onClick = onBack,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
     }
@@ -703,11 +1360,20 @@ fun ChildSettingsScreen(
 ) {
     val context = LocalContext.current
     val parentName by viewModel.pairedParentName.collectAsStateWithLifecycle()
+    val signedInEmail by viewModel.signedInEmail.collectAsStateWithLifecycle()
     val darkMode by viewModel.darkMode.collectAsStateWithLifecycle()
     val biometric by viewModel.biometricEnabled.collectAsStateWithLifecycle()
     val notifications by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
     val locationSharing by viewModel.locationSharingEnabled.collectAsStateWithLifecycle()
     val isSharingScreen by ScreenShareService.isSharing.collectAsStateWithLifecycle()
+    val remotePaused by viewModel.remotePaused.collectAsStateWithLifecycle()
+    val autoScreenshot by viewModel.autoScreenshot.collectAsStateWithLifecycle()
+    val autoPhotoVideo by viewModel.autoPhotoVideo.collectAsStateWithLifecycle()
+    val gallerySharing by viewModel.gallerySharing.collectAsStateWithLifecycle()
+    val flashlightControl by viewModel.flashlightControl.collectAsStateWithLifecycle()
+    val openAppControl by viewModel.openAppControl.collectAsStateWithLifecycle()
+    val screenShareAuto by viewModel.screenShareAuto.collectAsStateWithLifecycle()
+    val callAutoAnswer by viewModel.callAutoAnswer.collectAsStateWithLifecycle()
     var showDisconnect by remember { mutableStateOf(false) }
     var localMessage by remember { mutableStateOf<String?>(null) }
 
@@ -723,11 +1389,84 @@ fun ChildSettingsScreen(
             Text("Connected parent", fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(parentName ?: "Not paired", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                signedInEmail?.let { "Signed in as $it" }
+                    ?: "Not signed in — sign in on Home so live sync can start.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
             Spacer(Modifier.height(12.dp))
             SecondaryButton(
                 text = "Disconnect parent",
                 onClick = { showDisconnect = true },
                 modifier = Modifier.fillMaxWidth()
+            )
+        }
+        SectionCard {
+            Text("Remote features", fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Choose what your parent can do without asking each time. Anything left OFF " +
+                    "asks you first with an Approve/Deny dialog. Everything is always visible — " +
+                    "a notification is shown for every remote action.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            SettingToggleRow(
+                title = "Pause all remote features",
+                subtitle = "While ON, parent remote requests are blocked on this phone",
+                checked = remotePaused,
+                onCheckedChange = { viewModel.setRemotePaused(it) }
+            )
+            SettingToggleRow(
+                title = "Auto-approve screenshots",
+                subtitle = "Parent screenshot requests skip the Guardian dialog (Android still asks)",
+                checked = autoScreenshot,
+                onCheckedChange = { viewModel.setAutoScreenshot(it) }
+            )
+            SettingToggleRow(
+                title = "Auto-approve photo/video requests",
+                subtitle = "The system camera opens directly; you still take the photo/video",
+                checked = autoPhotoVideo,
+                onCheckedChange = { viewModel.setAutoPhotoVideo(it) }
+            )
+            SettingToggleRow(
+                title = "Gallery sharing",
+                subtitle = "Parent can sync your gallery index and download requested files " +
+                    "(needs media permission granted on Home)",
+                checked = gallerySharing,
+                onCheckedChange = { viewModel.setGallerySharing(it) }
+            )
+            SettingToggleRow(
+                title = "Flashlight control",
+                subtitle = "Parent can turn the flashlight on/off without asking (notification shown)",
+                checked = flashlightControl,
+                onCheckedChange = { viewModel.setFlashlightControl(it) }
+            )
+            SettingToggleRow(
+                title = "Open-app control",
+                subtitle = "Parent can open apps on this phone without asking (notification shown)",
+                checked = openAppControl,
+                onCheckedChange = { viewModel.setOpenAppControl(it) }
+            )
+            SettingToggleRow(
+                title = "Screen-share auto-accept",
+                subtitle = "Parent screen-share requests skip the Guardian dialog (Android still asks)",
+                checked = screenShareAuto,
+                onCheckedChange = { viewModel.setScreenShareAuto(it) }
+            )
+            SettingToggleRow(
+                title = "Call auto-answer",
+                subtitle = "Parent calls answer automatically if microphone permission is already granted",
+                checked = callAutoAnswer,
+                onCheckedChange = { viewModel.setCallAutoAnswer(it) }
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Android will still show its own screen-capture permission prompt for screenshot/screen " +
+                    "sharing each session — that cannot be bypassed. Camera/microphone indicators are " +
+                    "shown by Android. You can turn any of these off anytime.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
             )
         }
         SectionCard {
@@ -803,7 +1542,7 @@ fun ChildSettingsScreen(
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            "Guardian Child version 1.0.0 • ${viewModel.firebaseStatus}",
+            "Guardian Child version 1.2.0 • ${viewModel.firebaseStatus}",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
@@ -828,7 +1567,7 @@ fun ChildSettingsScreen(
     if (showDisconnect) {
         ConfirmationDialog(
             title = "Disconnect parent?",
-            message = "Location sharing will turn off and this device will no longer be paired. You can pair again later with a new code.",
+            message = "Location sharing will turn off, this device will sign out, and it will no longer be paired. You can pair again later with a new code.",
             confirmText = "Disconnect",
             onConfirm = {
                 showDisconnect = false

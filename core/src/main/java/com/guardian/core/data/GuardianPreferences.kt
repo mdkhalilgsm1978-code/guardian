@@ -34,6 +34,18 @@ class GuardianPreferences(private val context: Context) {
         val LOCATION_RETENTION_DAYS = intPreferencesKey("location_retention_days")
         val PAIRED_PARENT_NAME = stringPreferencesKey("paired_parent_name")
         val DEVICE_ID = stringPreferencesKey("device_id")
+        // Standing consent toggles (default OFF; set on the child device).
+        val REMOTE_PAUSED = booleanPreferencesKey("remote_paused")
+        val AUTO_SCREENSHOT = booleanPreferencesKey("auto_screenshot")
+        val AUTO_PHOTO_VIDEO = booleanPreferencesKey("auto_photo_video")
+        val GALLERY_SHARING = booleanPreferencesKey("gallery_sharing")
+        val FLASHLIGHT_CONTROL = booleanPreferencesKey("flashlight_control")
+        val OPEN_APP_CONTROL = booleanPreferencesKey("open_app_control")
+        val SCREEN_SHARE_AUTO = booleanPreferencesKey("screen_share_auto")
+        val CALL_AUTO_ANSWER = booleanPreferencesKey("call_auto_answer")
+        val APP_MODE = stringPreferencesKey("app_mode") // PARENT or CHILD, null = not chosen
+        val BACKGROUND_CONNECTION = booleanPreferencesKey("background_connection")
+        val PARENT_PHONE = stringPreferencesKey("parent_phone")
     }
 
     val darkMode: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.DARK_MODE] ?: true }
@@ -55,6 +67,20 @@ class GuardianPreferences(private val context: Context) {
         context.guardianDataStore.data.map { it[Keys.LOCATION_RETENTION_DAYS] ?: 30 }
     val pairedParentName: Flow<String?> = context.guardianDataStore.data.map { it[Keys.PAIRED_PARENT_NAME] }
     val deviceId: Flow<String?> = context.guardianDataStore.data.map { it[Keys.DEVICE_ID] }
+    val remotePaused: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.REMOTE_PAUSED] ?: false }
+    val autoScreenshot: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.AUTO_SCREENSHOT] ?: false }
+    val autoPhotoVideo: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.AUTO_PHOTO_VIDEO] ?: false }
+    val gallerySharing: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.GALLERY_SHARING] ?: false }
+    val flashlightControl: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.FLASHLIGHT_CONTROL] ?: false }
+    val openAppControl: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.OPEN_APP_CONTROL] ?: false }
+    val screenShareAuto: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.SCREEN_SHARE_AUTO] ?: false }
+    val callAutoAnswer: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.CALL_AUTO_ANSWER] ?: false }
+    val appMode: Flow<String?> = context.guardianDataStore.data.map { it[Keys.APP_MODE] }
+    /** Foreground-service background connection (default ON, minimal notification). */
+    val backgroundConnection: Flow<Boolean> =
+        context.guardianDataStore.data.map { it[Keys.BACKGROUND_CONNECTION] ?: true }
+    /** Parent's own phone number, for the one-tap "Call me" dial request. */
+    val parentPhone: Flow<String?> = context.guardianDataStore.data.map { it[Keys.PARENT_PHONE] }
 
     suspend fun setDarkMode(value: Boolean) = edit { it[Keys.DARK_MODE] = value }
     suspend fun setCloudSyncEnabled(value: Boolean) = edit { it[Keys.CLOUD_SYNC] = value }
@@ -78,6 +104,21 @@ class GuardianPreferences(private val context: Context) {
         if (value == null) it.remove(Keys.PAIRED_PARENT_NAME) else it[Keys.PAIRED_PARENT_NAME] = value
     }
     suspend fun setDeviceId(value: String) = edit { it[Keys.DEVICE_ID] = value }
+    suspend fun setRemotePaused(value: Boolean) = edit { it[Keys.REMOTE_PAUSED] = value }
+    suspend fun setAutoScreenshot(value: Boolean) = edit { it[Keys.AUTO_SCREENSHOT] = value }
+    suspend fun setAutoPhotoVideo(value: Boolean) = edit { it[Keys.AUTO_PHOTO_VIDEO] = value }
+    suspend fun setGallerySharing(value: Boolean) = edit { it[Keys.GALLERY_SHARING] = value }
+    suspend fun setFlashlightControl(value: Boolean) = edit { it[Keys.FLASHLIGHT_CONTROL] = value }
+    suspend fun setOpenAppControl(value: Boolean) = edit { it[Keys.OPEN_APP_CONTROL] = value }
+    suspend fun setScreenShareAuto(value: Boolean) = edit { it[Keys.SCREEN_SHARE_AUTO] = value }
+    suspend fun setCallAutoAnswer(value: Boolean) = edit { it[Keys.CALL_AUTO_ANSWER] = value }
+    suspend fun setBackgroundConnection(value: Boolean) = edit { it[Keys.BACKGROUND_CONNECTION] = value }
+    suspend fun setParentPhone(value: String?) = edit {
+        if (value.isNullOrBlank()) it.remove(Keys.PARENT_PHONE) else it[Keys.PARENT_PHONE] = value
+    }
+    suspend fun setAppMode(value: String?) = edit {
+        if (value == null) it.remove(Keys.APP_MODE) else it[Keys.APP_MODE] = value
+    }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.guardianDataStore.edit(block)

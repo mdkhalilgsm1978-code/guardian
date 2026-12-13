@@ -538,8 +538,10 @@ fun AppIcon(packageName: String, sizeDp: Int = 40) {
 @Composable
 fun AppsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     val apps by viewModel.installedApps.collectAsStateWithLifecycle()
+    val childApps by viewModel.syncedApps.collectAsStateWithLifecycle()
     val todayUsage by viewModel.todayUsage.collectAsStateWithLifecycle()
     val rules by viewModel.safetyRules.collectAsStateWithLifecycle()
+    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val usageByPackage = todayUsage.associateBy { it.packageName }
     val restrictedPackages = rules.filter { it.ruleKey.startsWith("app_") && it.enabled }
         .map { it.value }.toSet()
@@ -554,10 +556,76 @@ fun AppsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (statusMessage != null) {
+                SectionCard { Text(statusMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+
+            Text(
+                "Apps on child device",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                "\"Open on child\" asks the child device to open that app. The child sees a " +
+                    "notification and may need to tap it — nothing opens silently.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (childApps.isEmpty()) {
+                SectionCard {
+                    Text(
+                        "No child-device apps synced yet. Open Guardian Child on the child " +
+                            "device once (signed in with the same parent account) so it can " +
+                            "share its app list, or request a sync below.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    SecondaryButton(
+                        text = "Request app sync",
+                        onClick = {
+                            viewModel.sendCommand("REQUEST_SYNC", "Parent requested an app sync")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            } else {
+                childApps.sortedBy { it.label.lowercase() }.forEach { app ->
+                    SectionCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(app.label.ifBlank { app.packageName }, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    app.packageName,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            SecondaryButton(
+                                text = "Open on child",
+                                onClick = { viewModel.openChildApp(app.packageName, app.label) }
+                            )
+                        }
+                    }
+                }
+                SecondaryButton(
+                    text = "Request app sync",
+                    onClick = {
+                        viewModel.sendCommand("REQUEST_SYNC", "Parent requested an app sync")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Text(
+                "Apps on this phone",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleMedium
+            )
             Text(
                 "Launcher apps on this phone with today's usage. Marking an app restricted saves a safety rule; " +
                     "enforcement on the child device uses Android's supported parental-control mechanisms. " +
-                    "Guardian never silently installs, uninstalls or modifies apps.",
+                    "Guardian never silently installs, uninstalls or modifies apps. " +
+                    "\"Open on child\" also works from here if the same app exists on the child device.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (apps.isEmpty()) {
@@ -588,6 +656,12 @@ fun AppsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                                 )
                             }
                         }
+                        Spacer(Modifier.height(8.dp))
+                        SecondaryButton(
+                            text = "Open on child",
+                            onClick = { viewModel.openChildApp(app.packageName, app.label) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         SettingToggleRow(
                             title = "Restrict this app",
                             subtitle = "Age-appropriate restriction rule for the child device",
