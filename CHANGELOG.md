@@ -16,6 +16,12 @@
   id sets persisted on-device so listeners never resurrect them,
   opening Notifications marks shown alerts read, per-item delete +
   Clear all, accurate unread badge, legacy duplicates collapsed.
+- Command history no longer stays forever: per-item delete + Clear
+  history (completed/failed), viewing Commands/Folder marks results
+  seen and seen results leave history on next launch, failed commands
+  auto-expire after 24h, deleted ids persisted so the cloud listener
+  never resurrects them (cloud delete best-effort/silent). Pending/
+  Processing never auto-deleted; Folder media unaffected.
 - Mode switch never traps: visible "Switch mode" on Child home, setup
   and settings; unpaired switches freely (no code asked), paired needs
   the parent disconnect code; mode chooser has Back to previous mode

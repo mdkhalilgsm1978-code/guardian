@@ -581,6 +581,15 @@ fun CommandsScreen(
     val parentPhone by viewModel.parentPhone.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
 
+    // Viewing history marks completed/failed results seen: they leave
+    // history on the next app launch instead of staying forever.
+    val terminalKeys = commands
+        .filter { it.status == "Completed" || it.status == "Failed" }
+        .map { it.remoteId.ifBlank { "local:${it.id}" } + it.status }
+    LaunchedEffect(terminalKeys) {
+        if (terminalKeys.isNotEmpty()) viewModel.markCommandHistorySeen()
+    }
+
     ScreenScaffold(title = "Remote commands", onBack = onBack) {
         Column(
             Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
@@ -743,7 +752,27 @@ fun CommandsScreen(
                 onClick = { viewModel.sendCommand("REQUEST_SYNC", "Parent requested screen-time sync") },
                 modifier = Modifier.fillMaxWidth()
             )
-            Text("Command history", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Command history",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                if (commands.any { it.status == "Completed" || it.status == "Failed" }) {
+                    SecondaryButton(
+                        text = "Clear history",
+                        onClick = { viewModel.clearCommandHistory() }
+                    )
+                }
+            }
+            Text(
+                "Completed/failed results you have seen leave history on " +
+                    "the next launch; failed also expire after 24 hours. " +
+                    "Folder files are not deleted.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
             if (commands.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GPill(
@@ -826,6 +855,15 @@ private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewMode
                 )
             }
             GCommandPill(command.status)
+            if (command.status == "Completed" || command.status == "Failed") {
+                IconButton(onClick = { viewModel.deleteCommandHistory(command) }) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = "Delete from history",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
         }
         if (command.resultText.isNotBlank()) {
             Spacer(Modifier.height(8.dp))

@@ -63,7 +63,7 @@ private enum class GalleryFilter { ALL, IMAGES, VIDEOS }
 @Composable
 fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     val items by viewModel.galleryItems.collectAsStateWithLifecycle()
-    val commands by viewModel.commands.collectAsStateWithLifecycle()
+    val commands by viewModel.folderCommands.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     var filter by remember { mutableStateOf(GalleryFilter.ALL) }
     var selected by remember { mutableStateOf<GalleryItem?>(null) }

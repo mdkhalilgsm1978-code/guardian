@@ -99,6 +99,13 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
     var pendingDelete by remember { mutableStateOf<FolderEntry?>(null) }
 
     LaunchedEffect(Unit) { viewModel.refreshFolder() }
+    // Viewing Folder marks media results seen (history cleanup only;
+    // Folder files themselves are unaffected).
+    LaunchedEffect(entries.size, failed.size) {
+        if (entries.isNotEmpty() || failed.isNotEmpty()) {
+            viewModel.markFolderResultsSeen()
+        }
+    }
 
     val deviceName: (String) -> String? = { deviceId ->
         devices.firstOrNull { it.deviceId == deviceId }
@@ -244,7 +251,11 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
                     )
                 }
                 items(failed.size) { index ->
-                    MediaCommandRow(failed[index], failed = true)
+                    MediaCommandRow(
+                        failed[index],
+                        failed = true,
+                        onDelete = { viewModel.deleteCommandHistory(failed[index]) }
+                    )
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }
@@ -423,7 +434,11 @@ private fun FolderGridItem(
 }
 
 @Composable
-private fun MediaCommandRow(command: RemoteCommand, failed: Boolean) {
+private fun MediaCommandRow(
+    command: RemoteCommand,
+    failed: Boolean,
+    onDelete: (() -> Unit)? = null
+) {
     val kind = when (command.type) {
         "SCREENSHOT_REQUEST" -> "screenshot"
         "PHOTO_REQUEST" -> "photo"
@@ -453,6 +468,15 @@ private fun MediaCommandRow(command: RemoteCommand, failed: Boolean) {
                 command.status,
                 if (failed) GuardianColors.Danger else GuardianColors.Warning
             )
+            if (failed && onDelete != null) {
+                androidx.compose.material3.IconButton(onClick = onDelete) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = "Delete failed request",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
         }
         if (command.resultText.isNotBlank()) {
             Spacer(Modifier.height(6.dp))

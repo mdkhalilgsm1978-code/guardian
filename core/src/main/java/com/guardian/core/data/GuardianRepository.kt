@@ -175,7 +175,80 @@ class GuardianRepository(
             }
             .sortedByDescending { it.createdAtMillis }
     }
-    val commands: Flow<List<RemoteCommand>> = database.remoteCommandDao().observeAll()
+    /** Command keys already queued for auto-expire cleanup (once each). */
+    private val commandExpireQueued = mutableSetOf<String>()
+
+    private fun commandKey(command: RemoteCommand): String =
+        command.remoteId.ifBlank { "local:${command.id}" }
+
+    private fun isTerminalCommand(command: RemoteCommand): Boolean =
+        command.status == "Completed" || command.status == "Failed"
+
+    /** Failed >24h ago, or terminal result seen in a previous session. */
+    private fun isExpiredCommand(
+        command: RemoteCommand,
+        seen: Map<String, Long>,
+        now: Long
+    ): Boolean {
+        if (!isTerminalCommand(command)) return false
+        if (command.status == "Failed") {
+            val finishedAt = maxOf(command.updatedAtMillis, command.createdAtMillis)
+            if (finishedAt > 0 && now - finishedAt > FAILED_COMMAND_TTL_MILLIS) return true
+        }
+        val seenAt = seen[commandKey(command)] ?: return false
+        return seenAt < PROCESS_STARTED_AT_MILLIS
+    }
+
+    /**
+     * Command history for the parent UI: deleted/expired entries never
+     * reappear (persistent deleted-id set), failed commands auto-expire
+     * after 24h, and completed/failed results the parent already saw in
+     * a previous app session are hidden on the next launch. Pending /
+     * Processing are never auto-removed. Expired rows are cleaned up
+     * silently (cloud delete best-effort); rows carrying a media result
+     * are kept locally so Folder media is unaffected.
+     */
+    val commands: Flow<List<RemoteCommand>> = combine(
+        database.remoteCommandDao().observeAll(),
+        preferences.deletedCommandIds,
+        preferences.seenCommands
+    ) { list, deletedIds, seen ->
+        val now = System.currentTimeMillis()
+        val expired = list.filter {
+            commandKey(it) !in deletedIds && isExpiredCommand(it, seen, now)
+        }
+        val fresh = expired.map { commandKey(it) }.filter { it !in commandExpireQueued }
+        if (fresh.isNotEmpty()) {
+            commandExpireQueued += fresh
+            val expiredRows = expired.filter { commandKey(it) in fresh }
+            syncScope.launch { runCatching { purgeCommandHistory(expiredRows) } }
+        }
+        list.filter {
+            commandKey(it) !in deletedIds && !isExpiredCommand(it, seen, now)
+        }
+    }
+
+    /**
+     * Raw commands for Folder merging: completed media results stay even
+     * after their history entry is deleted/seen (Folder media is never
+     * removed by history cleanup); failed rows follow history expiry so
+     * old failures leave Folder too. Pending/Processing always shown.
+     */
+    val folderCommands: Flow<List<RemoteCommand>> = combine(
+        database.remoteCommandDao().observeAll(),
+        preferences.deletedCommandIds,
+        preferences.seenCommands
+    ) { list, deletedIds, seen ->
+        val now = System.currentTimeMillis()
+        list.filter { command ->
+            when {
+                !isTerminalCommand(command) -> true
+                command.status == "Completed" -> true
+                else -> commandKey(command) !in deletedIds &&
+                    !isExpiredCommand(command, seen, now)
+            }
+        }
+    }
     val sharedFiles: Flow<List<SharedFile>> = database.sharedFileDao().observeAll()
     val safetyRules: Flow<List<SafetyRule>> = database.safetyRuleDao().observeAll()
     val vaultItems: Flow<List<VaultItem>> = database.vaultDao().observeAll()
@@ -605,6 +678,52 @@ class GuardianRepository(
         if (remoteIds.isNotEmpty()) preferences.addDeletedAlertIds(remoteIds)
         database.alertDao().deleteAll()
         remoteIds.forEach { firebase.deleteDocument("notifications", it) }
+    }
+
+    /** Marks terminal command results as seen (Commands/Folder viewed). */
+    suspend fun markCommandsSeen(commands: Collection<RemoteCommand>) {
+        val keys = commands.filter { isTerminalCommand(it) }.map { commandKey(it) }
+        if (keys.isNotEmpty()) {
+            runCatching {
+                preferences.addSeenCommands(keys, System.currentTimeMillis())
+            }
+        }
+    }
+
+    /**
+     * Removes command-history entries for good: keys go into the
+     * persistent deleted set first (cloud listener can never resurrect
+     * them), local rows without a media result are deleted (media rows
+     * stay for Folder), cloud delete is best-effort/silent with a quiet
+     * retry queue. Pending/Processing are never removed here.
+     */
+    private suspend fun purgeCommandHistory(rows: Collection<RemoteCommand>) {
+        val terminal = rows.filter { isTerminalCommand(it) }
+        if (terminal.isEmpty()) return
+        runCatching { preferences.addDeletedCommandIds(terminal.map { commandKey(it) }) }
+        terminal.forEach { command ->
+            if (command.resultUrl.isBlank()) {
+                runCatching { database.remoteCommandDao().deleteById(command.id) }
+            }
+            if (command.remoteId.isNotBlank() && firebase.isConfigured) {
+                val result = firebase.deleteDocument("remote_commands", command.remoteId)
+                if (result.isFailure) {
+                    queueCloudDelete("remote_commands", command.remoteId)
+                }
+            }
+        }
+    }
+
+    /** Delete one completed/failed history entry. */
+    suspend fun deleteCommandHistory(command: RemoteCommand) =
+        purgeCommandHistory(listOf(command))
+
+    /** Clear all completed/failed history; pending work is untouched. */
+    suspend fun clearCommandHistory(): Int {
+        val terminal = database.remoteCommandDao().getAll()
+            .filter { isTerminalCommand(it) }
+        purgeCommandHistory(terminal)
+        return terminal.size
     }
 
     /**
@@ -1358,7 +1477,10 @@ class GuardianRepository(
         firebase.listenOwned("remote_commands") { docs ->
             syncScope.launch {
                 val ownDeviceId = if (role == "CHILD") ensureStableDeviceId() else ""
+                val deletedCommandIds = preferences.deletedCommandIds.first()
                 docs.forEach { (remoteId, data) ->
+                    // History the parent deleted/expired never comes back.
+                    if (remoteId in deletedCommandIds) return@forEach
                     // A child only ever sees/executes commands addressed
                     // to its own stable deviceId (siblings share ownerUid).
                     if (role == "CHILD") {
@@ -1911,6 +2033,10 @@ class GuardianRepository(
         const val DEFAULT_CONVERSATION = "family"
         /** Camera/screenshot/share/call requests older than this expire. */
         const val MEDIA_COMMAND_MAX_AGE_MILLIS = 30L * 60L * 1000L
+        /** Failed commands leave history/Folder after this long. */
+        const val FAILED_COMMAND_TTL_MILLIS = 24L * 60L * 60L * 1000L
+        /** Process start: results seen before this hide from history. */
+        val PROCESS_STARTED_AT_MILLIS: Long = System.currentTimeMillis()
         const val REMOTE_CONFIG_KEY = "remote_config"
         /** On-open cleanup runs at most this often (WorkManager: daily). */
         const val CLEANUP_THROTTLE_MILLIS = 20L * 60L * 60L * 1000L

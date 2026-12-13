@@ -64,6 +64,14 @@ class GuardianPreferences(private val context: Context) {
         // must never resurrect them as unread, even if cloud update failed.
         val READ_ALERT_IDS = stringPreferencesKey("read_alert_ids")
         val DELETED_ALERT_IDS = stringPreferencesKey("deleted_alert_ids")
+        // Command history deleted/expired on this phone (remoteIds, plus
+        // "local:<id>" for rows that never reached the cloud): the cloud
+        // listener must never resurrect them.
+        val DELETED_COMMAND_IDS = stringPreferencesKey("deleted_command_ids")
+        // Terminal commands the parent has seen: "remoteId:seenAtMillis"
+        // (or "local:<id>:seenAtMillis"). Seen in a previous app session
+        // => hidden from history on the next launch.
+        val SEEN_COMMANDS = stringPreferencesKey("seen_commands")
         val PREVIOUS_APP_MODE = stringPreferencesKey("previous_app_mode")
         // v1.4.0 pairing: child signs in anonymously and is linked to the
         // parent account; these identify that link on this device.
@@ -174,6 +182,19 @@ class GuardianPreferences(private val context: Context) {
     val deletedAlertIds: Flow<Set<String>> = context.guardianDataStore.data.map { prefs ->
         prefs[Keys.DELETED_ALERT_IDS]?.split(',')?.map { it.trim() }
             ?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+    }
+    val deletedCommandIds: Flow<Set<String>> = context.guardianDataStore.data.map { prefs ->
+        prefs[Keys.DELETED_COMMAND_IDS]?.split(',')?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+    }
+    /** command key -> when the parent first saw its result. */
+    val seenCommands: Flow<Map<String, Long>> = context.guardianDataStore.data.map { prefs ->
+        prefs[Keys.SEEN_COMMANDS]?.split(',')?.mapNotNull { entry ->
+            val cut = entry.lastIndexOf(':')
+            if (cut <= 0) null
+            else entry.substring(0, cut).trim().takeIf { it.isNotEmpty() }
+                ?.let { key -> entry.substring(cut + 1).toLongOrNull()?.let { key to it } }
+        }?.toMap() ?: emptyMap()
     }
     val previousAppMode: Flow<String?> =
         context.guardianDataStore.data.map { it[Keys.PREVIOUS_APP_MODE] }
@@ -369,6 +390,25 @@ class GuardianPreferences(private val context: Context) {
             ?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
         prefs[Keys.DELETED_ALERT_IDS] = (current + ids.map { it.trim() }
             .filter { it.isNotEmpty() }).distinct().takeLast(500).joinToString(",")
+    }
+    suspend fun addDeletedCommandIds(ids: Collection<String>) = edit { prefs ->
+        val current = prefs[Keys.DELETED_COMMAND_IDS]?.split(',')
+            ?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+        prefs[Keys.DELETED_COMMAND_IDS] = (current + ids.map { it.trim() }
+            .filter { it.isNotEmpty() }).distinct().takeLast(1000).joinToString(",")
+    }
+    /** Records first-seen time per command key; existing entries keep theirs. */
+    suspend fun addSeenCommands(ids: Collection<String>, seenAtMillis: Long) = edit { prefs ->
+        val current = prefs[Keys.SEEN_COMMANDS]?.split(',')?.mapNotNull { entry ->
+            val cut = entry.lastIndexOf(':')
+            if (cut <= 0) null
+            else entry.substring(0, cut).trim().takeIf { it.isNotEmpty() }
+                ?.let { key -> entry.substring(cut + 1).toLongOrNull()?.let { key to it } }
+        }?.toMap()?.toMutableMap() ?: mutableMapOf()
+        ids.map { it.trim() }.filter { it.isNotEmpty() }
+            .forEach { key -> if (key !in current) current[key] = seenAtMillis }
+        prefs[Keys.SEEN_COMMANDS] = current.entries.toList().takeLast(1000)
+            .joinToString(",") { "${it.key}:${it.value}" }
     }
     suspend fun setHiddenFolderIds(value: Set<String>) = edit {
         it[Keys.HIDDEN_FOLDER_IDS] = value.map { id -> id.trim() }

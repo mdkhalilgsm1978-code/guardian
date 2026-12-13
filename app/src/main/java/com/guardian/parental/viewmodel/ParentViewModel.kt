@@ -87,6 +87,9 @@ class ParentViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
     val alerts = repository.alerts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val commands = repository.commands.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    /** Folder/Gallery view of commands (media results survive history cleanup). */
+    val folderCommands = repository.folderCommands
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val sharedFiles = repository.sharedFiles.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val safetyRules = repository.safetyRules.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val latestLocation = repository.latestLocation.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -114,14 +117,14 @@ class ParentViewModel @Inject constructor(
      */
     val folderEntries: StateFlow<List<FolderEntry>> = combine(
         repository.folderMedia,
-        repository.commands,
+        repository.folderCommands,
         repository.preferences.hiddenFolderIds
     ) { transfers, commandList, hiddenIds ->
         mergeFolderEntries(transfers, commandList, hiddenIds)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Failed media commands, shown in the Folder with their error. */
-    val failedMediaCommands: StateFlow<List<RemoteCommand>> = repository.commands
+    val failedMediaCommands: StateFlow<List<RemoteCommand>> = repository.folderCommands
         .map { list ->
             list.filter { it.type in MEDIA_COMMAND_TYPES && it.status == "Failed" }
                 .sortedByDescending { it.updatedAtMillis }
@@ -129,7 +132,7 @@ class ParentViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Media commands still waiting/running (Folder "in progress"). */
-    val pendingMediaCommands: StateFlow<List<RemoteCommand>> = repository.commands
+    val pendingMediaCommands: StateFlow<List<RemoteCommand>> = repository.folderCommands
         .map { list ->
             list.filter {
                 it.type in MEDIA_COMMAND_TYPES &&
@@ -1230,6 +1233,39 @@ class ParentViewModel @Inject constructor(
 
     fun clearAllAlerts() {
         viewModelScope.launch { repository.clearAllAlerts() }
+    }
+
+    // ---- Command history cleanup ----
+    // Seen completed/failed results hide from history on next launch;
+    // failed also auto-expire after 24h. Pending/Processing untouched,
+    // Folder media unaffected (repository.folderCommands).
+
+    fun markCommandHistorySeen() {
+        viewModelScope.launch { repository.markCommandsSeen(commands.value) }
+    }
+
+    fun markFolderResultsSeen() {
+        viewModelScope.launch {
+            repository.markCommandsSeen(
+                repository.folderCommands.first()
+                    .filter { it.type in MEDIA_COMMAND_TYPES }
+            )
+        }
+    }
+
+    fun deleteCommandHistory(command: RemoteCommand) {
+        viewModelScope.launch {
+            repository.deleteCommandHistory(command)
+            _statusMessage.value = "Removed from command history."
+        }
+    }
+
+    fun clearCommandHistory() {
+        viewModelScope.launch {
+            repository.clearCommandHistory()
+            _statusMessage.value =
+                "Command history cleared. Folder files were not deleted."
+        }
     }
 
     // ---- Files ----

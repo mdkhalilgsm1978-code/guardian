@@ -150,6 +150,12 @@ interface RemoteCommandDao {
 
     @Update
     suspend fun update(command: RemoteCommand)
+
+    @Query("SELECT * FROM remote_commands ORDER BY createdAtMillis DESC")
+    suspend fun getAll(): List<RemoteCommand>
+
+    @Query("DELETE FROM remote_commands WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }
 
 @Dao
