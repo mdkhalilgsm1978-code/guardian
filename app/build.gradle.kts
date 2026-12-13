@@ -40,8 +40,8 @@ android {
             // Hilt, WebRTC, Compose, Room). NOTE: the first R8 build
             // must be smoke-tested on a phone (login, pairing, call,
             // folder) before trusting it — see CHANGELOG 1.4.0.
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false
+            isShrinkResources = false
             signingConfig = if (!keystorePath.isNullOrBlank()) {
                 signingConfigs.getByName("release")
             } else {
