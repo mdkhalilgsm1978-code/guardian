@@ -26,6 +26,11 @@ import com.guardian.core.device.UsageStatsProvider
 import com.guardian.core.notifications.NotificationHelper
 import com.guardian.parental.MainActivity
 import dagger.hilt.android.AndroidEntryPoint
+import java.util.Calendar
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
