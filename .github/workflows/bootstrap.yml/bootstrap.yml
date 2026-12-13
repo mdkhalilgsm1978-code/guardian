@@ -1,0 +1,24 @@
+name: Bootstrap Guardian source
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - guardian-src.zip
+permissions:
+  contents: write
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack source archive
+        run: |
+          unzip -o guardian-src.zip
+          rm -f guardian-src.zip .github/workflows/bootstrap.yml
+          cp -f app-parent/google-services.json app/google-services.json
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git add -f app/google-services.json
+          git commit -m "Guardian v1.2.0 fix: Firestore file transfer (no Storage/Blaze), google-services in unified app"
+          git push
