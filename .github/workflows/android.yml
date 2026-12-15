@@ -35,8 +35,16 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses || true
           sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Ensure Gradle wrapper
+        run: |
+          if [ ! -f gradlew ]; then
+            curl -fsSL -o /tmp/gradle-8.9-bin.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
+            rm -rf /tmp/gradle-8.9
+            unzip -q /tmp/gradle-8.9-bin.zip -d /tmp
+            /tmp/gradle-8.9/bin/gradle wrapper --gradle-version 8.9 --distribution-type bin
+          fi
+          chmod +x gradlew
+          ls -lh gradlew gradle/wrapper/
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
       - name: Build release APK
