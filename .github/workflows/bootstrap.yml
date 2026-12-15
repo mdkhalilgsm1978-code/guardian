@@ -1,0 +1,44 @@
+name: Bootstrap
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - guardian-src.zip
+      - .github/workflows/bootstrap.yml
+permissions:
+  contents: write
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Unzip and commit new source
+        run: |
+          set -e
+          ls -la
+          unzip -l guardian-src.zip | head -n 120 || true
+          rm -rf _src_unzip
+          mkdir -p _src_unzip
+          unzip -o guardian-src.zip -d _src_unzip
+          SRC="_src_unzip"
+          if [ ! -d "$SRC/app" ]; then
+            for d in _src_unzip/*/; do
+              if [ -d "${d}app" ]; then SRC="$d"; break; fi
+            done
+          fi
+          echo "Source root: $SRC"
+          ls -la "$SRC"
+          rsync -a --exclude '.git' "$SRC"/ ./
+          rm -rf _src_unzip guardian-src.zip .github/workflows/bootstrap.yml .github/workflows/android.yml
+          mkdir -p app
+          cp app-parent/google-services.json app/google-services.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git add -f app/google-services.json
+          git status --short
+          git commit -m "Guardian v1.5.1: empty when no device, profile edit, dedupe UI"
+          git push origin HEAD:main
