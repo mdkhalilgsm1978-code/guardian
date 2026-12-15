@@ -7,11 +7,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -162,28 +162,28 @@ fun ParentApp(viewModel: ParentViewModel) {
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     NavigationBar(
-                        modifier = Modifier.clip(RoundedCornerShape(28.dp)),
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.clip(RoundedCornerShape(24.dp)),
+                        containerColor = MaterialTheme.colorScheme.surface,
                         tonalElevation = 0.dp
                     ) {
                         NavigationBarItem(
                             selected = currentRoute == Routes.HOME,
                             onClick = { navController.navigateTopLevel(Routes.HOME) },
-                            icon = { Icon(Icons.Outlined.Home, contentDescription = "Home") },
+                            icon = { Icon(Icons.Rounded.Home, contentDescription = "Home") },
                             label = { Text(tr(lang, "nav_home", "Home", "হোম")) },
                             colors = itemColors
                         )
                         NavigationBarItem(
                             selected = currentRoute == Routes.DEVICES,
                             onClick = { navController.navigateTopLevel(Routes.DEVICES) },
-                            icon = { Icon(Icons.Outlined.Devices, contentDescription = "Devices") },
+                            icon = { Icon(Icons.Rounded.Devices, contentDescription = "Devices") },
                             label = { Text(tr(lang, "nav_devices", "Devices", "ডিভাইস")) },
                             colors = itemColors
                         )
                         NavigationBarItem(
                             selected = currentRoute == Routes.FOLDER,
                             onClick = { navController.navigateTopLevel(Routes.FOLDER) },
-                            icon = { Icon(Icons.Outlined.Folder, contentDescription = "Folder") },
+                            icon = { Icon(Icons.Rounded.Folder, contentDescription = "Folder") },
                             label = { Text(tr(lang, "nav_folder", "Folder", "ফোল্ডার")) },
                             colors = itemColors
                         )
@@ -198,7 +198,7 @@ fun ParentApp(viewModel: ParentViewModel) {
                                         }
                                     }
                                 }) {
-                                    Icon(Icons.Outlined.Notifications, contentDescription = "Notifications")
+                                    Icon(Icons.Rounded.Notifications, contentDescription = "Notifications")
                                 }
                             },
                             label = { Text(tr(lang, "nav_notifications", "Notifications", "নোটিফিকেশন")) },
@@ -207,7 +207,7 @@ fun ParentApp(viewModel: ParentViewModel) {
                         NavigationBarItem(
                             selected = currentRoute == Routes.PROFILE,
                             onClick = { navController.navigateTopLevel(Routes.PROFILE) },
-                            icon = { Icon(Icons.Outlined.Person, contentDescription = "Profile") },
+                            icon = { Icon(Icons.Rounded.Person, contentDescription = "Profile") },
                             label = { Text(tr(lang, "nav_profile", "Profile", "প্রোফাইল")) },
                             colors = itemColors
                         )
@@ -222,7 +222,7 @@ fun ParentApp(viewModel: ParentViewModel) {
             modifier = Modifier.padding(padding)
         ) {
             composable(Routes.SPLASH) {
-                SplashScreen("Parental safety, with consent")
+                SplashScreen("Parent")
                 LaunchedEffect(sessionEmail) {
                     delay(1400)
                     val destination = if (sessionEmail.isNullOrBlank()) Routes.LOGIN else Routes.HOME
@@ -322,7 +322,11 @@ fun ParentApp(viewModel: ParentViewModel) {
                 ScreenTimeScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
             }
             composable(Routes.APPS) {
-                AppsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                AppsScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    navigate = { navController.navigate(it) }
+                )
             }
             composable(Routes.INTERNET) {
                 InternetControlScreen(
@@ -358,14 +362,18 @@ fun ParentApp(viewModel: ParentViewModel) {
             }
             composable(Routes.MESSAGES) {
                 val messages by viewModel.messages.collectAsStateWithLifecycle()
+                val childOnline by viewModel.childOnline.collectAsStateWithLifecycle()
+                val connected by viewModel.hasConnectedDevice.collectAsStateWithLifecycle()
                 LaunchedEffect(Unit) { viewModel.markMessagesRead() }
                 ScreenScaffold(title = "Messages", onBack = { navController.popBackStack() }) {
                     MessagesScreen(
                         messages = messages,
                         myRole = "PARENT",
                         onSend = { viewModel.sendMessage(it) },
-                        cloudConfigured = viewModel.firebaseConfigured,
-                        onSendVoice = { file, durationSec -> viewModel.sendVoice(file, durationSec) }
+                        cloudConfigured = true,
+                        onSendVoice = { file, durationSec -> viewModel.sendVoice(file, durationSec) },
+                        sendEnabled = childOnline,
+                        disabledLabel = if (connected) "Device offline" else "No device connected"
                     )
                 }
             }
@@ -375,16 +383,20 @@ fun ParentApp(viewModel: ParentViewModel) {
                 }
             }
             composable(Routes.CONNECTION) {
-                val info by viewModel.deviceInfo.collectAsStateWithLifecycle()
+                val devices by viewModel.devices.collectAsStateWithLifecycle()
+                val activeId by viewModel.activeDeviceId.collectAsStateWithLifecycle()
+                val childOnline by viewModel.childOnline.collectAsStateWithLifecycle()
                 val cloudSync by viewModel.cloudSyncEnabled.collectAsStateWithLifecycle()
                 val lastSync by viewModel.lastSyncMillis.collectAsStateWithLifecycle()
                 val pending by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
-                LaunchedEffect(Unit) { viewModel.refreshDevice() }
+                val child = devices.filter { it.paired && !it.revoked }
+                    .firstOrNull { it.deviceId == activeId }
+                    ?: devices.firstOrNull { it.paired && !it.revoked }
                 ScreenScaffold(title = "Connection", onBack = { navController.popBackStack() }) {
                     ConnectionScreen(
-                        isOnline = info?.isOnline == true,
-                        networkType = info?.networkType ?: "Unknown",
-                        cloudConfigured = viewModel.firebaseConfigured,
+                        isOnline = childOnline,
+                        networkType = child?.networkType ?: "",
+                        cloudConfigured = child != null,
                         cloudSyncEnabled = cloudSync,
                         lastSyncMillis = lastSync,
                         pendingCount = pending,

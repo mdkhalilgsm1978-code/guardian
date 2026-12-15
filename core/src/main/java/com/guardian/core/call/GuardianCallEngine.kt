@@ -1,7 +1,13 @@
 package com.guardian.core.call
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Build
 import com.google.firebase.firestore.ListenerRegistration
 import com.guardian.core.firebase.FirebaseGateway
 import kotlinx.coroutines.CoroutineScope
@@ -37,11 +43,22 @@ data class CallUiState(
 
 /**
  * Real Guardian voice calls: WebRTC audio with Firestore signaling
- * (calls/{callId} offer/answer + ICE candidate subcollections) and Google
- * STUN. The microphone only turns on after the callee explicitly accepts.
+ * (calls/{callId} offer/answer + ICE candidate subcollections), Google
+ * STUN and a public TURN relay fallback for CGNAT/symmetric-NAT
+ * networks (replace with a private TURN server for production). The
+ * microphone only turns on after the callee explicitly accepts.
  * State shows CONNECTED only when ICE actually connects — never faked.
- * Networks that need a TURN relay may fail to connect; that is reported
- * honestly as FAILED with a message.
+ *
+ * v1.5.0 no-audio fixes: communication audio mode + speaker routing +
+ * audio focus are set BEFORE the peer connection/audio source are
+ * created (previously only on ICE CONNECTED, so on many OEMs the
+ * track recorded/played through the wrong route, inaudibly);
+ * offer/answer and ICE candidates are applied from the
+ * setRemoteDescription success callback instead of racing it;
+ * duplicate ICE candidates from full-snapshot listeners are deduped;
+ * a missing RECORD_AUDIO permission fails loudly instead of sending
+ * silence; stale peer state is cleaned before every new call; the
+ * remote audio track is explicitly enabled on arrival.
  */
 class GuardianCallEngine(
     private val context: Context,
@@ -59,6 +76,8 @@ class GuardianCallEngine(
     private var registrations: List<ListenerRegistration> = emptyList()
     private var remoteDescriptionSet = false
     private val pendingCandidates = mutableListOf<IceCandidate>()
+    private val seenCandidates = mutableSetOf<String>()
+    private var audioFocusRequest: AudioFocusRequest? = null
     private var isCaller = false
 
     private fun ensureFactory(): PeerConnectionFactory {
@@ -80,10 +99,29 @@ class GuardianCallEngine(
     private fun createPeerConnection(callId: String): PeerConnection? {
         val iceServers = listOf(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
+            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
+            PeerConnection.IceServer.builder("stun:stun2.l.google.com:19302").createIceServer(),
+            // Public OpenRelay TURN fallback: STUN alone cannot connect
+            // two phones behind CGNAT/symmetric NAT (typical mobile
+            // data), which presented as a call with no audio / never
+            // connecting. ICE only uses the relay when direct paths fail.
+            PeerConnection.IceServer.builder(
+                listOf(
+                    "turn:openrelay.metered.ca:80",
+                    "turn:openrelay.metered.ca:443",
+                    "turn:openrelay.metered.ca:443?transport=tcp"
+                )
+            ).setUsername("openrelayproject")
+                .setPassword("openrelayproject")
+                .createIceServer()
         )
         val config = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            iceTransportPolicy = PeerConnection.IceTransportPolicy.ALL
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+            continualGatheringPolicy =
+                PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
         val pc = ensureFactory().createPeerConnection(config, object : PeerConnection.Observer {
             override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
@@ -130,7 +168,7 @@ class GuardianCallEngine(
                             "sdpMid" to (candidate.sdpMid ?: ""),
                             "sdpMLineIndex" to candidate.sdpMLineIndex,
                             "candidate" to candidate.sdp,
-                            "ownerUid" to (firebase.currentUid() ?: "")
+                            "ownerUid" to (firebase.currentOwnerUid() ?: "")
                         )
                     )
                 }
@@ -140,12 +178,23 @@ class GuardianCallEngine(
             override fun onRemoveStream(stream: MediaStream?) {}
             override fun onDataChannel(channel: DataChannel?) {}
             override fun onRenegotiationNeeded() {}
-            override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {}
+            override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {
+                // Remote audio must be explicitly enabled; a disabled
+                // receiver track is a connected call with no sound.
+                try { receiver?.track()?.setEnabled(true) } catch (e: Exception) { }
+                setAudioMode(inCall = true)
+            }
         })
         if (pc != null) {
-            val source = ensureFactory().createAudioSource(MediaConstraints())
+            val audioConstraints = MediaConstraints().apply {
+                mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
+                mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "true"))
+                mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl", "true"))
+                mandatory.add(MediaConstraints.KeyValuePair("googHighpassFilter", "true"))
+            }
+            val source = ensureFactory().createAudioSource(audioConstraints)
             val track = ensureFactory().createAudioTrack("guardian-audio", source)
-            track.setEnabled(true)
+            track.setEnabled(!_state.value.muted)
             pc.addTrack(track, listOf("guardian-stream"))
             audioSource = source
             audioTrack = track
@@ -154,17 +203,72 @@ class GuardianCallEngine(
         return pc
     }
 
+    private fun hasMicPermission(): Boolean =
+        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Communication-mode audio with speaker routing and audio focus.
+     * Must run BEFORE the audio source/track are created and again
+     * when ICE connects; restoring happens in [cleanupPeer].
+     */
+    @Suppress("DEPRECATION") // isSpeakerphoneOn fallback pre-API 31
     private fun setAudioMode(inCall: Boolean) {
         try {
-            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            audioManager?.mode = if (inCall) {
-                AudioManager.MODE_IN_COMMUNICATION
+            val audioManager =
+                context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    ?: return
+            if (inCall) {
+                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                if (audioManager.isMicrophoneMute) {
+                    audioManager.isMicrophoneMute = false
+                }
+                // A voice-call stream left at zero is a silent call.
+                val maxVolume = audioManager
+                    .getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+                if (audioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL) == 0 &&
+                    maxVolume > 0
+                ) {
+                    audioManager.setStreamVolume(
+                        AudioManager.STREAM_VOICE_CALL,
+                        (maxVolume * 3 / 4).coerceAtLeast(1), 0
+                    )
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val speaker = audioManager.availableCommunicationDevices
+                        .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                    if (speaker != null) {
+                        audioManager.setCommunicationDevice(speaker)
+                    } else {
+                        audioManager.isSpeakerphoneOn = true
+                    }
+                } else {
+                    audioManager.isSpeakerphoneOn = true
+                }
+                if (audioFocusRequest == null) {
+                    val request = AudioFocusRequest.Builder(
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                    ).setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    ).setOnAudioFocusChangeListener { }
+                        .build()
+                    audioFocusRequest = request
+                    audioManager.requestAudioFocus(request)
+                }
             } else {
-                AudioManager.MODE_NORMAL
+                audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                audioFocusRequest = null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    audioManager.clearCommunicationDevice()
+                }
+                audioManager.isSpeakerphoneOn = false
+                audioManager.mode = AudioManager.MODE_NORMAL
             }
-            if (inCall) audioManager?.isSpeakerphoneOn = true
         } catch (e: Exception) {
-            // Audio routing is best-effort.
+            // Audio routing is best-effort; the call itself continues.
         }
     }
 
@@ -177,7 +281,17 @@ class GuardianCallEngine(
             )
             return
         }
+        if (!hasMicPermission()) {
+            _state.value = CallUiState(
+                phase = CallPhase.FAILED,
+                message = "Microphone permission is needed for a voice call. " +
+                    "Allow it, then call again."
+            )
+            return
+        }
+        cleanupPeer() // stale peer/flags from a previous call poison the next
         isCaller = true
+        setAudioMode(inCall = true)
         val callId = "call-" + UUID.randomUUID().toString().take(12)
         _state.value = CallUiState(
             phase = CallPhase.RINGING_OUT, callId = callId,
@@ -196,7 +310,7 @@ class GuardianCallEngine(
                     "offer" to "",
                     "answer" to "",
                     "createdAtMillis" to System.currentTimeMillis(),
-                    "ownerUid" to (firebase.currentUid() ?: "")
+                    "ownerUid" to (firebase.currentOwnerUid() ?: "")
                 )
             )
             pc.createOffer(object : SdpObserver {
@@ -208,7 +322,7 @@ class GuardianCallEngine(
                             "calls", callId,
                             mapOf(
                                 "offer" to description.description,
-                                "ownerUid" to (firebase.currentUid() ?: "")
+                                "ownerUid" to (firebase.currentOwnerUid() ?: "")
                             )
                         )
                     }
@@ -220,19 +334,31 @@ class GuardianCallEngine(
                 }
                 override fun onSetSuccess() {}
                 override fun onSetFailure(error: String?) {}
-            }, MediaConstraints())
+            }, offerAnswerConstraints())
             listenForAnswerAndCandidates(callId)
         }
     }
 
     /** Callee side: only called after the user taps Accept. Mic turns on here. */
     fun acceptCall(callId: String) {
+        if (!hasMicPermission()) {
+            _state.value = CallUiState(
+                phase = CallPhase.FAILED, callId = callId,
+                message = "Microphone permission is needed to answer. " +
+                    "Allow it, then accept again."
+            )
+            return
+        }
+        cleanupPeer()
         isCaller = false
+        setAudioMode(inCall = true)
         _state.value = CallUiState(
             phase = CallPhase.CONNECTING, callId = callId, message = "Connecting…"
         )
         val pc = createPeerConnection(callId) ?: run {
-            _state.value = _state.value.copy(phase = CallPhase.FAILED, message = "Could not start WebRTC.")
+            _state.value = _state.value.copy(
+                phase = CallPhase.FAILED, message = "Could not start WebRTC."
+            )
             return
         }
         val regs = mutableListOf<ListenerRegistration>()
@@ -240,37 +366,32 @@ class GuardianCallEngine(
             val offer = data?.get("offer") as? String ?: ""
             if (offer.isNotBlank() && !remoteDescriptionSet) {
                 remoteDescriptionSet = true
+                // Answer + queued ICE only after the remote offer is
+                // actually applied; racing it dropped candidates and
+                // could produce an answer with no audio section.
                 pc.setRemoteDescription(
-                    SimpleSdpObserver(),
-                    SessionDescription(SessionDescription.Type.OFFER, offer)
-                )
-                drainPendingCandidates()
-                pc.createAnswer(object : SdpObserver {
-                    override fun onCreateSuccess(description: SessionDescription?) {
-                        if (description == null) return
-                        pc.setLocalDescription(SimpleSdpObserver(), description)
-                        scope.launch {
-                            firebase.updateDocument(
-                                "calls", callId,
-                                mapOf(
-                                    "answer" to description.description,
-                                    "status" to "accepted",
-                                    "ownerUid" to (firebase.currentUid() ?: "")
-                                )
+                    object : SdpObserver {
+                        override fun onCreateSuccess(d: SessionDescription?) {}
+                        override fun onCreateFailure(error: String?) {}
+                        override fun onSetSuccess() {
+                            drainPendingCandidates()
+                            createAnswer(pc, callId)
+                        }
+                        override fun onSetFailure(error: String?) {
+                            remoteDescriptionSet = false
+                            _state.value = _state.value.copy(
+                                phase = CallPhase.FAILED,
+                                message = "Could not set up call audio: $error"
                             )
                         }
-                    }
-                    override fun onCreateFailure(error: String?) {
-                        _state.value = _state.value.copy(
-                            phase = CallPhase.FAILED, message = "Could not answer call: $error"
-                        )
-                    }
-                    override fun onSetSuccess() {}
-                    override fun onSetFailure(error: String?) {}
-                }, MediaConstraints())
+                    },
+                    SessionDescription(SessionDescription.Type.OFFER, offer)
+                )
             }
             if ((data?.get("status") as? String) == "ended") {
-                _state.value = _state.value.copy(phase = CallPhase.ENDED, message = "Call ended")
+                _state.value = _state.value.copy(
+                    phase = CallPhase.ENDED, message = "Call ended"
+                )
                 cleanupPeer()
             }
         }?.let { regs += it }
@@ -280,6 +401,43 @@ class GuardianCallEngine(
         registrations = regs
     }
 
+    private fun offerAnswerConstraints(): MediaConstraints =
+        MediaConstraints().apply {
+            mandatory.add(
+                MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true")
+            )
+            mandatory.add(
+                MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false")
+            )
+        }
+
+    private fun createAnswer(pc: PeerConnection, callId: String) {
+        pc.createAnswer(object : SdpObserver {
+            override fun onCreateSuccess(description: SessionDescription?) {
+                if (description == null) return
+                pc.setLocalDescription(SimpleSdpObserver(), description)
+                scope.launch {
+                    firebase.updateDocument(
+                        "calls", callId,
+                        mapOf(
+                            "answer" to description.description,
+                            "status" to "accepted",
+                            "ownerUid" to (firebase.currentOwnerUid() ?: "")
+                        )
+                    )
+                }
+            }
+            override fun onCreateFailure(error: String?) {
+                _state.value = _state.value.copy(
+                    phase = CallPhase.FAILED,
+                    message = "Could not answer call: $error"
+                )
+            }
+            override fun onSetSuccess() {}
+            override fun onSetFailure(error: String?) {}
+        }, offerAnswerConstraints())
+    }
+
     private fun listenForAnswerAndCandidates(callId: String) {
         val regs = mutableListOf<ListenerRegistration>()
         firebase.listenDocument("calls", callId) { data ->
@@ -287,12 +445,24 @@ class GuardianCallEngine(
             val answer = data?.get("answer") as? String ?: ""
             if (answer.isNotBlank() && !remoteDescriptionSet) {
                 remoteDescriptionSet = true
-                _state.value = _state.value.copy(phase = CallPhase.CONNECTING, message = "Connecting…")
+                _state.value = _state.value.copy(
+                    phase = CallPhase.CONNECTING, message = "Connecting…"
+                )
                 peerConnection?.setRemoteDescription(
-                    SimpleSdpObserver(),
+                    object : SdpObserver {
+                        override fun onCreateSuccess(d: SessionDescription?) {}
+                        override fun onCreateFailure(error: String?) {}
+                        override fun onSetSuccess() { drainPendingCandidates() }
+                        override fun onSetFailure(error: String?) {
+                            remoteDescriptionSet = false
+                            _state.value = _state.value.copy(
+                                phase = CallPhase.FAILED,
+                                message = "Could not set up call audio: $error"
+                            )
+                        }
+                    },
                     SessionDescription(SessionDescription.Type.ANSWER, answer)
                 )
-                drainPendingCandidates()
             }
             if (status == "rejected") {
                 _state.value = _state.value.copy(phase = CallPhase.ENDED, message = "Call rejected")
@@ -310,10 +480,12 @@ class GuardianCallEngine(
     }
 
     private fun addRemoteCandidate(data: Map<String, Any?>) {
+        val sdp = data["candidate"] as? String ?: return
+        if (sdp.isBlank() || !seenCandidates.add(sdp)) return
         val candidate = IceCandidate(
             data["sdpMid"] as? String ?: "",
             (data["sdpMLineIndex"] as? Number)?.toInt() ?: 0,
-            data["candidate"] as? String ?: return
+            sdp
         )
         if (remoteDescriptionSet) {
             peerConnection?.addIceCandidate(candidate)
@@ -331,7 +503,7 @@ class GuardianCallEngine(
         scope.launch {
             firebase.updateDocument(
                 "calls", callId,
-                mapOf("status" to "rejected", "ownerUid" to (firebase.currentUid() ?: ""))
+                mapOf("status" to "rejected", "ownerUid" to (firebase.currentOwnerUid() ?: ""))
             )
         }
         _state.value = CallUiState(phase = CallPhase.ENDED, callId = callId, message = "Call rejected")
@@ -343,7 +515,7 @@ class GuardianCallEngine(
             scope.launch {
                 firebase.updateDocument(
                     "calls", callId,
-                    mapOf("status" to "ended", "ownerUid" to (firebase.currentUid() ?: ""))
+                    mapOf("status" to "ended", "ownerUid" to (firebase.currentOwnerUid() ?: ""))
                 )
             }
         }
@@ -364,14 +536,16 @@ class GuardianCallEngine(
     private fun cleanupPeer() {
         registrations.forEach { try { it.remove() } catch (e: Exception) { } }
         registrations = emptyList()
+        // Close the peer connection before disposing its track/source.
+        try { peerConnection?.close() } catch (e: Exception) { }
         try { audioTrack?.dispose() } catch (e: Exception) { }
         try { audioSource?.dispose() } catch (e: Exception) { }
-        try { peerConnection?.close() } catch (e: Exception) { }
         audioTrack = null
         audioSource = null
         peerConnection = null
         remoteDescriptionSet = false
         pendingCandidates.clear()
+        seenCandidates.clear()
         setAudioMode(inCall = false)
     }
 

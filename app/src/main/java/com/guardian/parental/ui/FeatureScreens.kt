@@ -1,13 +1,7 @@
 package com.guardian.parental.ui
 
-import android.Manifest
-import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
-import android.provider.Settings
 import android.widget.ImageView
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,35 +19,29 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.AccessTime
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.CardGiftcard
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.FilterAlt
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Send
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Smartphone
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,23 +55,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import com.guardian.core.designsystem.ActivityChart
-import com.guardian.core.designsystem.BatteryCard
-import com.guardian.core.designsystem.ErrorState
 import com.guardian.core.designsystem.GuardianColors
-import com.guardian.core.designsystem.LocationCard
-import com.guardian.core.designsystem.PermissionStatusCard
 import com.guardian.core.designsystem.PremiumButton
 import com.guardian.core.designsystem.SecondaryButton
 import com.guardian.core.designsystem.SectionCard
 import com.guardian.core.designsystem.SettingToggleRow
-import com.guardian.core.designsystem.UsageStatisticsCard
 import com.guardian.core.logic.Format
 import com.guardian.parental.viewmodel.ParentViewModel
 import java.text.SimpleDateFormat
@@ -113,27 +92,21 @@ fun PairDeviceScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
     // Parent-controlled child settings: synced value wins, then the
     // child-reported state, then the previous default.
+    val connectedDevice = devices.any { it.paired && !it.revoked }
     fun configValue(key: String, default: Boolean): Boolean =
-        remoteConfig[key] ?: remoteToggles[key] ?: default
+        if (!connectedDevice) false
+        else remoteConfig[key] ?: remoteToggles[key] ?: default
 
     ScreenScaffold(title = "Pair device", onBack = onBack) {
         Column(
             Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                "On the child phone, choose Child mode and enter your email and " +
-                    "the code below. No parent password is needed on the child " +
-                    "phone, and nothing has to be typed back here — the device " +
-                    "connects automatically. Codes expire after 10 minutes and " +
-                    "work once. Everything Guardian does stays visible on the child phone.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             if (statusMessage != null) {
                 SectionCard { Text(statusMessage!!) }
             }
             SectionCard {
-                Text("1. Generate a code for the child device", fontWeight = FontWeight.SemiBold)
+                Text("Pairing code", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(12.dp))
                 PremiumButton(
                     text = if (pairingCode == null) "Generate pairing code" else "Generate new code",
@@ -143,12 +116,12 @@ fun PairDeviceScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 pairingCode?.let { code ->
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        "Parent email (enter this on the child phone):",
+                        "Parent email",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        viewModel.pairingEmail.ifBlank { "(sign in with your parent account first)" },
+                        viewModel.pairingEmail.ifBlank { "—" },
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(8.dp))
@@ -159,9 +132,7 @@ fun PairDeviceScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         color = GuardianColors.Accent
                     )
                     Text(
-                        "Expires ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(code.expiresAtMillis))}. " +
-                            "Enter the email and code in Guardian Child mode, or let the child scan the QR " +
-                            "for the code and type the email.",
+                        "Expires ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(code.expiresAtMillis))}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -173,13 +144,6 @@ fun PairDeviceScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                             modifier = Modifier.size(220.dp).clip(RoundedCornerShape(16.dp))
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Waiting for the child phone… keep Guardian open on both phones. " +
-                            "Connected devices appear under Devices automatically.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
-                    )
                 }
                 val connected = devices.filter { it.paired && !it.revoked }
                 if (connected.isNotEmpty()) {
@@ -195,16 +159,7 @@ fun PairDeviceScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 }
             }
             SectionCard {
-                Text("2. Disconnect code (parent PIN)", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "The child phone needs this 6-digit code to disconnect, switch " +
-                        "mode, or change locked settings. Keep it private. Only a " +
-                        "hashed copy syncs to the child phone. Generate a new code " +
-                        "any time — the old one stops working.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Text("Disconnect code", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(12.dp))
                 SecondaryButton(
                     text = if (disconnectExpiry > 0L) "Generate new disconnect code"
@@ -221,108 +176,101 @@ fun PairDeviceScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         color = GuardianColors.Accent
                     )
                     Text(
-                        "Write this down now — it is shown only here. Valid until " +
-                            SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-                                .format(Date(code.expiresAtMillis)) + ".",
+                        "Valid until " + SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+                            .format(Date(code.expiresAtMillis)),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
                 } ?: if (disconnectExpiry > 0L) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "A disconnect code is active until " +
-                            SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-                                .format(Date(disconnectExpiry)) +
-                            ". Generate a new one if it was shared or forgotten.",
+                        "Active until " + SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+                            .format(Date(disconnectExpiry)),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
                 } else Unit
             }
             SectionCard {
-                Text("3. Child settings (parent-controlled)", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "These apply on the child phone automatically. On the child " +
-                        "phone they are locked — changing them there needs the " +
-                        "disconnect code above. Anything left OFF still asks the " +
-                        "child first with an Approve/Deny dialog, and every remote " +
-                        "action shows a notification on the child phone.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Text("Child settings", fontWeight = FontWeight.SemiBold)
+                if (!connectedDevice) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "No device connected",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 SettingToggleRow(
                     title = "Pause all remote features",
-                    subtitle = "While ON, parent remote requests are blocked on the child phone",
                     checked = configValue("remotePaused", false),
+                    enabled = connectedDevice,
                     onCheckedChange = { viewModel.setRemoteConfigValue("remotePaused", it) }
                 )
                 SettingToggleRow(
                     title = "Auto-approve screenshots",
-                    subtitle = "Screenshot requests skip the Guardian dialog (Android still asks)",
                     checked = configValue("autoScreenshot", false),
+                    enabled = connectedDevice,
                     onCheckedChange = { viewModel.setRemoteConfigValue("autoScreenshot", it) }
                 )
                 SettingToggleRow(
                     title = "Auto-approve photo/video requests",
-                    subtitle = "The system camera opens directly; the child still takes the photo/video",
                     checked = configValue("autoPhotoVideo", false),
+                    enabled = connectedDevice,
                     onCheckedChange = { viewModel.setRemoteConfigValue("autoPhotoVideo", it) }
                 )
                 SettingToggleRow(
                     title = "Gallery sharing",
-                    subtitle = "Sync the gallery index and download requested files",
                     checked = configValue("gallerySharing", false),
+                    enabled = connectedDevice,
                     onCheckedChange = { viewModel.setRemoteConfigValue("gallerySharing", it) }
                 )
                 SettingToggleRow(
                     title = "Flashlight control",
-                    subtitle = "Turn the flashlight on/off without asking (notification shown)",
                     checked = configValue("flashlightControl", false),
+                    enabled = connectedDevice,
                     onCheckedChange = { viewModel.setRemoteConfigValue("flashlightControl", it) }
                 )
                 SettingToggleRow(
                     title = "Open-app control",
-                    subtitle = "Open apps on the child phone without asking (notification shown)",
                     checked = configValue("openAppControl", false),
+                    enabled = connectedDevice,
                     onCheckedChange = { viewModel.setRemoteConfigValue("openAppControl", it) }
                 )
                 SettingToggleRow(
                     title = "Screen-share auto-accept",
-                    subtitle = "Screen-share requests skip the Guardian dialog (Android still asks)",
                     checked = configValue("screenShareAuto", false),
+                    enabled = connectedDevice,
                     onCheckedChange = { viewModel.setRemoteConfigValue("screenShareAuto", it) }
                 )
                 SettingToggleRow(
                     title = "Call auto-answer",
-                    subtitle = "Calls answer automatically if microphone permission is granted",
                     checked = configValue("callAutoAnswer", false),
+                    enabled = connectedDevice,
                     onCheckedChange = { viewModel.setRemoteConfigValue("callAutoAnswer", it) }
                 )
                 SettingToggleRow(
                     title = "Background connection",
-                    subtitle = "Requests arrive instantly, even with the screen off " +
-                        "(minimal silent notification stays visible, as Android requires)",
                     checked = configValue("backgroundConnection", true),
+                    enabled = connectedDevice,
                     onCheckedChange = { viewModel.setRemoteConfigValue("backgroundConnection", it) }
                 )
                 SettingToggleRow(
                     title = "Website filter",
-                    subtitle = "Visible DNS filter (VPN). Android still asks the child " +
-                        "for VPN permission before it can run",
                     checked = configValue("filterVpnEnabled", false),
+                    enabled = connectedDevice,
                     onCheckedChange = { viewModel.setRemoteConfigValue("filterVpnEnabled", it) }
                 )
                 SettingToggleRow(
                     title = "Location sharing",
-                    subtitle = "Child phone shares its location with you",
                     checked = configValue("locationSharing", false),
+                    enabled = connectedDevice,
                     onCheckedChange = { viewModel.setRemoteConfigValue("locationSharing", it) }
                 )
                 SettingToggleRow(
                     title = "Location history",
-                    subtitle = "Save a location point about every 15 minutes while sharing is on",
                     checked = configValue("locationHistory", true),
+                    enabled = connectedDevice,
                     onCheckedChange = { viewModel.setRemoteConfigValue("locationHistory", it) }
                 )
             }
@@ -336,7 +284,6 @@ fun DeviceOverviewScreen(
     onBack: () -> Unit,
     navigate: (String) -> Unit = {}
 ) {
-    val info by viewModel.deviceInfo.collectAsStateWithLifecycle()
     val devices by viewModel.devices.collectAsStateWithLifecycle()
     val activeId by viewModel.activeDeviceId.collectAsStateWithLifecycle()
     val rules by viewModel.safetyRules.collectAsStateWithLifecycle()
@@ -346,8 +293,6 @@ fun DeviceOverviewScreen(
     val online = isDeviceOnline(enrolled)
     var showUnlink by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { viewModel.refreshDevice() }
-
     ScreenScaffold(title = "Device details", onBack = onBack) {
         Column(
             Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
@@ -356,13 +301,8 @@ fun DeviceOverviewScreen(
             StatusMessageCard(viewModel)
             if (enrolled == null) {
                 SectionCard {
-                    Text("No child device paired yet", fontWeight = FontWeight.Bold,
+                    Text("No device connected", fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Pair a child device to see its details here.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Spacer(Modifier.height(12.dp))
                     PremiumButton(
                         text = "Pair a device",
@@ -379,7 +319,7 @@ fun DeviceOverviewScreen(
                             ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Outlined.Smartphone, contentDescription = null,
+                            Icon(Icons.Rounded.Smartphone, contentDescription = null,
                                 tint = GuardianBlue, modifier = Modifier.size(28.dp))
                         }
                         Spacer(Modifier.width(14.dp))
@@ -387,7 +327,7 @@ fun DeviceOverviewScreen(
                             Text(enrolled.deviceName, fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleMedium)
                             Text(
-                                enrolled.model.ifBlank { "Model unavailable" },
+                                enrolled.model.ifBlank { "Unknown" },
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -397,17 +337,17 @@ fun DeviceOverviewScreen(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    OverviewRow("Model", enrolled.model.ifBlank { "Unavailable" })
+                    OverviewRow("Model", enrolled.model.ifBlank { "Unknown" })
                     OverviewRow(
                         "Android version",
-                        enrolled.androidVersion.ifBlank { "Unavailable" }
+                        enrolled.androidVersion.ifBlank { "Unknown" }
                     )
                     OverviewRow(
                         "Battery",
                         if (enrolled.batteryPercent > 0) "${enrolled.batteryPercent}%"
-                        else "Unavailable"
+                        else "Unknown"
                     )
-                    OverviewRow("Network", enrolled.networkType.ifBlank { "Unavailable" })
+                    OverviewRow("Network", enrolled.networkType.ifBlank { "Unknown" })
                     OverviewRow(
                         "Internet",
                         if (rules.ruleValue("internet_pause") == "on") "Paused by parent"
@@ -426,33 +366,27 @@ fun DeviceOverviewScreen(
                         latestLocation?.let {
                             String.format(Locale.US, "%.5f, %.5f", it.latitude, it.longitude) +
                                 " • ${Format.relativeTime(it.recordedAtMillis, System.currentTimeMillis())}"
-                        } ?: "Unavailable"
-                    )
-                    Text(
-                        "Live child-device details sync through Firebase when configured. " +
-                            "Below is this phone's real status.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
+                        } ?: "Unknown"
                     )
                 }
 
-                GSectionHeader("Remote entry")
+                GSectionHeader("Remote")
                 SectionCard {
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        GToolItem("Commands", Icons.Outlined.Shield, GuardianColors.Accent) { navigate(Routes.COMMANDS) }
-                        GToolItem("Call", Icons.Outlined.Call, GuardianColors.Success) { navigate(Routes.CALL) }
-                        GToolItem("Screen Share", Icons.Outlined.Visibility, GuardianColors.Warning) { navigate(Routes.SCREEN_SHARE) }
-                        GToolItem("Gallery", Icons.Outlined.PhotoLibrary, GuardianColors.SecondaryAccent) { navigate(Routes.GALLERY) }
-                        GToolItem("Messages", Icons.Outlined.Send, GuardianBlue) { navigate(Routes.MESSAGES) }
-                        GToolItem("Location", Icons.Outlined.LocationOn, GuardianColors.Danger) { navigate(Routes.LOCATION) }
-                        GToolItem("Internet", Icons.Outlined.Wifi, GuardianColors.Success) { navigate(Routes.INTERNET) }
-                        GToolItem("Screen Time", Icons.Outlined.AccessTime, GuardianBlue) { navigate(Routes.SCREEN_TIME) }
-                        GToolItem("Apps", Icons.Outlined.Apps, GuardianColors.Accent) { navigate(Routes.APPS) }
-                        GToolItem("Rewards", Icons.Outlined.CardGiftcard, GuardianColors.Warning) { navigate(Routes.REWARDS) }
-                        GToolItem("Filter", Icons.Outlined.FilterAlt, GuardianColors.Danger) { navigate(Routes.FILTER) }
+                        GToolItem("Commands", Icons.Rounded.Shield, GuardianColors.Accent) { navigate(Routes.COMMANDS) }
+                        GToolItem("Call", Icons.Rounded.Call, GuardianColors.Success) { navigate(Routes.CALL) }
+                        GToolItem("Screen Share", Icons.Rounded.Visibility, GuardianColors.Warning) { navigate(Routes.SCREEN_SHARE) }
+                        GToolItem("Gallery", Icons.Rounded.PhotoLibrary, GuardianColors.SecondaryAccent) { navigate(Routes.GALLERY) }
+                        GToolItem("Messages", Icons.Rounded.Send, GuardianBlue) { navigate(Routes.MESSAGES) }
+                        GToolItem("Location", Icons.Rounded.LocationOn, GuardianColors.Danger) { navigate(Routes.LOCATION) }
+                        GToolItem("Internet", Icons.Rounded.Wifi, GuardianColors.Success) { navigate(Routes.INTERNET) }
+                        GToolItem("Screen Time", Icons.Rounded.AccessTime, GuardianBlue) { navigate(Routes.SCREEN_TIME) }
+                        GToolItem("Apps", Icons.Rounded.Apps, GuardianColors.Accent) { navigate(Routes.APPS) }
+                        GToolItem("Rewards", Icons.Rounded.CardGiftcard, GuardianColors.Warning) { navigate(Routes.REWARDS) }
+                        GToolItem("Filter", Icons.Rounded.FilterAlt, GuardianColors.Danger) { navigate(Routes.FILTER) }
                     }
                 }
                 SecondaryButton(
@@ -461,37 +395,6 @@ fun DeviceOverviewScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            info?.let { device ->
-                BatteryCard(percent = device.batteryPercent)
-                SectionCard {
-                    Text("This phone", fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(8.dp))
-                    OverviewRow("Model", "${device.manufacturer} ${device.model}")
-                    OverviewRow("Android version", device.androidVersion)
-                    OverviewRow("Battery", "${device.batteryPercent}%${if (device.isCharging) " (charging)" else ""}")
-                    OverviewRow(
-                        "Storage free",
-                        "${Format.bytes(device.storageFreeBytes)} of ${Format.bytes(device.storageTotalBytes)}"
-                    )
-                    OverviewRow("Network", device.networkType)
-                    OverviewRow("Internet", if (device.isOnline) "Available" else "Not available")
-                }
-            }
-            SectionCard {
-                Text("Permissions on this phone", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Location: ${if (viewModel.hasLocationPermission) "granted" else "not granted"} • " +
-                        "Usage access: ${if (viewModel.hasUsageAccess) "granted" else "not granted"}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            PremiumButton(
-                text = "Refresh device status",
-                onClick = { viewModel.refreshDevice() },
-                modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Filled.Refresh
-            )
             Spacer(Modifier.height(8.dp))
         }
     }
@@ -499,8 +402,7 @@ fun DeviceOverviewScreen(
     if (showUnlink && enrolled != null) {
         com.guardian.core.designsystem.ConfirmationDialog(
             title = "Unlink device?",
-            message = "${enrolled.deviceName} will be removed from Guardian Parent. " +
-                "You can pair it again later with a new code.",
+            message = "Unlink ${enrolled.deviceName}?",
             confirmText = "Unlink",
             onConfirm = {
                 viewModel.unlinkDevice(enrolled)
@@ -522,126 +424,7 @@ private fun OverviewRow(label: String, value: String) {
 
 @Composable
 fun LocationScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val sharing by viewModel.locationSharingEnabled.collectAsStateWithLifecycle()
-    val latest by viewModel.latestLocation.collectAsStateWithLifecycle()
-    val history by viewModel.recentLocations.collectAsStateWithLifecycle()
-    val retention by viewModel.locationRetentionDays.collectAsStateWithLifecycle()
-    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
-    var permissionGranted by remember { mutableStateOf(viewModel.hasLocationPermission) }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        permissionGranted = result.values.any { it }
-        if (permissionGranted) viewModel.refreshLocation()
-    }
-
-    ScreenScaffold(title = "Location", onBack = onBack) {
-        Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                "Consent-based location sharing. The child device controls its own sharing toggle and " +
-                    "Android permission; Guardian never bypasses them. The card below shows this phone's " +
-                    "shared location; child locations appear here once Firebase sync is configured.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (statusMessage != null) {
-                SectionCard { Text(statusMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            PermissionStatusCard(
-                title = "Location permission",
-                description = "Needed before any location can be shared from this phone.",
-                granted = permissionGranted,
-                onRequest = {
-                    permissionLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        )
-                    )
-                }
-            )
-            SectionCard {
-                SettingToggleRow(
-                    title = "Share this phone's location",
-                    subtitle = "When off, location is unavailable and nothing is shared.",
-                    checked = sharing,
-                    onCheckedChange = { viewModel.setLocationSharing(it) }
-                )
-            }
-            LocationCard(
-                sharingEnabled = sharing,
-                latitude = latest?.latitude,
-                longitude = latest?.longitude,
-                updatedAtMillis = latest?.recordedAtMillis ?: 0L
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PremiumButton(
-                    text = "Update location",
-                    onClick = { viewModel.refreshLocation() },
-                    modifier = Modifier.weight(1f),
-                    icon = Icons.Filled.LocationOn
-                )
-                SecondaryButton(
-                    text = "Open in Maps",
-                    onClick = {
-                        val record = latest
-                        if (record != null) {
-                            val uri = Uri.parse("geo:${record.latitude},${record.longitude}?q=${record.latitude},${record.longitude}(Guardian)")
-                            try {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                            } catch (e: Exception) {
-                                // No maps app installed; coordinates remain visible above.
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    enabled = latest != null
-                )
-            }
-            SecondaryButton(
-                text = "Request child location update",
-                onClick = { viewModel.sendCommand("REQUEST_LOCATION", "Parent requested a location update") },
-                modifier = Modifier.fillMaxWidth()
-            )
-            SectionCard {
-                Text("History retention: $retention days", fontWeight = FontWeight.SemiBold)
-                Slider(
-                    value = retention.toFloat(),
-                    onValueChange = { viewModel.setLocationRetention(it.toInt().coerceIn(1, 90)) },
-                    valueRange = 1f..90f,
-                    steps = 88
-                )
-                Text(
-                    "Older location records are deleted automatically.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Text("Location history", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            if (history.isEmpty()) {
-                Text("No locations recorded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                history.forEach { record ->
-                    SectionCard {
-                        Text(
-                            String.format("%.5f, %.5f", record.latitude, record.longitude),
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            "Accuracy ±${record.accuracyMeters.toInt()}m • " +
-                                Format.relativeTime(record.recordedAtMillis, System.currentTimeMillis()),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            }
-        }
-    }
+    LocationSafetyScreen(viewModel = viewModel, onBack = onBack)
 }
 
 @Composable
@@ -655,6 +438,7 @@ fun ScreenTimeScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     var limitDraft by remember(dailyLimit) { mutableStateOf(dailyLimit.toFloat()) }
     var bedtimeDraft by remember(bedtime) { mutableStateOf(bedtime) }
     var editingSchedule by remember { mutableStateOf<String?>(null) }
+    val connected by viewModel.hasConnectedDevice.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { viewModel.refreshUsage() }
 
@@ -672,24 +456,8 @@ fun ScreenTimeScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                "Real UsageStats data from this phone. Child-device usage syncs here " +
-                    "once Firebase is configured.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             StatusMessageCard(viewModel)
-            PermissionStatusCard(
-                title = "Usage access",
-                description = "Android requires you to grant Usage access in Settings before app usage can be read.",
-                granted = viewModel.hasUsageAccess,
-                onRequest = {
-                    try {
-                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                    } catch (e: Exception) {
-                        context.startActivity(Intent(Settings.ACTION_SETTINGS))
-                    }
-                }
-            )
+            DeviceGateCard(viewModel)
 
             SectionCard {
                 Column(
@@ -707,7 +475,7 @@ fun ScreenTimeScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 if (todayUsage.isEmpty() && !viewModel.hasUsageAccess) {
-                                    "Unavailable"
+                                    "Unknown"
                                 } else Format.durationMinutes(todayMinutes),
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold
@@ -763,7 +531,7 @@ fun ScreenTimeScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(12.dp))
                 if (byDay.isEmpty()) {
-                    Text("No usage data yet. Grant usage access, then refresh.",
+                    Text("No usage yet",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     GBarChart(
@@ -778,52 +546,46 @@ fun ScreenTimeScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 text = "Refresh usage",
                 onClick = { viewModel.refreshUsage() },
                 modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Filled.Refresh
+                icon = Icons.Rounded.Refresh
             )
 
             GSectionHeader("Schedules")
             SectionCard {
                 ScheduleRow(
-                    icon = Icons.Outlined.MenuBook,
+                    icon = Icons.Rounded.MenuBook,
                     title = "Study time",
-                    subtitle = "Focus time with limited apps",
                     ruleKey = "study_schedule",
                     rules = rules,
                     defaultRange = "16:00-18:00",
                     onToggle = { enabled, range ->
                         viewModel.setSchedule("study_schedule", enabled, range)
                     },
+                    gateEnabled = connected,
                     onEdit = { editingSchedule = "study_schedule" }
                 )
                 ScheduleRow(
-                    icon = Icons.Outlined.Bedtime,
+                    icon = Icons.Rounded.Bedtime,
                     title = "Bedtime",
-                    subtitle = "Device winds down for sleep",
                     ruleKey = "bedtime_schedule",
                     rules = rules,
                     defaultRange = "$bedtime-07:00",
                     onToggle = { enabled, range ->
                         viewModel.setSchedule("bedtime_schedule", enabled, range)
                     },
+                    gateEnabled = connected,
                     onEdit = { editingSchedule = "bedtime_schedule" }
                 )
                 ScheduleRow(
-                    icon = Icons.Outlined.Schedule,
+                    icon = Icons.Rounded.Schedule,
                     title = "Break time",
-                    subtitle = "Scheduled break from screens",
                     ruleKey = "break_schedule",
                     rules = rules,
                     defaultRange = "12:30-13:00",
                     onToggle = { enabled, range ->
                         viewModel.setSchedule("break_schedule", enabled, range)
                     },
+                    gateEnabled = connected,
                     onEdit = { editingSchedule = "break_schedule" }
-                )
-                Text(
-                    "Schedules are saved as safety rules and apply on the child " +
-                        "device at its next sync. They are always visible there.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
                 )
             }
 
@@ -851,19 +613,12 @@ fun ScreenTimeScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     onClick = { viewModel.setBedtime(bedtimeDraft) },
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Break reminders every 45 minutes are part of the safety rules " +
-                        "and can be sent from Remote commands.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
             }
 
             GSectionHeader("Apps today")
             if (todayUsage.isEmpty()) {
                 SectionCard {
-                    Text("No app usage recorded today yet.",
+                    Text("No usage today",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
@@ -915,15 +670,15 @@ fun ScreenTimeScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 private fun ScheduleRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    subtitle: String,
     ruleKey: String,
     rules: List<com.guardian.core.data.SafetyRule>,
     defaultRange: String,
+    gateEnabled: Boolean = true,
     onToggle: (Boolean, String) -> Unit,
     onEdit: () -> Unit
 ) {
     val rule = rules.rule(ruleKey)
-    val enabled = rule?.enabled == true
+    val enabled = gateEnabled && rule?.enabled == true
     val range = rule?.value?.takeIf { it.contains("-") } ?: defaultRange
     Row(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -931,25 +686,23 @@ private fun ScheduleRow(
     ) {
         Box(
             Modifier.size(44.dp).background(
-                GuardianBlue.copy(alpha = 0.15f), RoundedCornerShape(13.dp)
+                GuardianBlue.copy(alpha = 0.15f), RoundedCornerShape(14.dp)
             ),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, contentDescription = title, tint = GuardianBlue, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).clickable { onEdit() }) {
+        Column(Modifier.weight(1f).clickable(enabled = gateEnabled) { onEdit() }) {
             Text(title, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall)
             Text(
-                if (enabled) range else "Off • tap to set hours",
+                if (!gateEnabled) "Unknown" else if (enabled) range else "Off",
                 color = if (enabled) GuardianBlue else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold
             )
         }
-        Switch(checked = enabled, onCheckedChange = { onToggle(it, range) })
+        Switch(checked = enabled, onCheckedChange = { onToggle(it, range) }, enabled = gateEnabled)
     }
 }
 
@@ -972,29 +725,14 @@ fun AppIcon(packageName: String, sizeDp: Int = 40) {
 }
 
 @Composable
-fun AppsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
-    val apps by viewModel.installedApps.collectAsStateWithLifecycle()
+fun AppsScreen(
+    viewModel: ParentViewModel,
+    onBack: () -> Unit,
+    navigate: (String) -> Unit = {}
+) {
     val childApps by viewModel.syncedApps.collectAsStateWithLifecycle()
-    val todayUsage by viewModel.todayUsage.collectAsStateWithLifecycle()
-    val rules by viewModel.safetyRules.collectAsStateWithLifecycle()
-    val usageByPackage = todayUsage.associateBy { it.packageName }
-    val restrictedPackages = rules.filter { it.ruleKey.startsWith("app_") && it.enabled }
-        .map { it.value }.toSet()
-    val appBlocks = parseAppBlocks(rules.ruleValue("app_block"))
-    var scheduleTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-
-    LaunchedEffect(Unit) {
-        viewModel.refreshInstalledApps()
-        viewModel.refreshUsage()
-    }
-
-    fun statusFor(packageName: String, known: Boolean): Pair<String, androidx.compose.ui.graphics.Color> =
-        when {
-            packageName in restrictedPackages -> "RESTRICTED" to GuardianColors.Danger
-            packageName in appBlocks -> "SCHEDULED" to GuardianColors.Warning
-            known -> "ALLOWED" to GuardianColors.Success
-            else -> "UNAVAILABLE" to GuardianColors.Warning
-        }
+    val connected by viewModel.hasConnectedDevice.collectAsStateWithLifecycle()
+    val online by viewModel.childOnline.collectAsStateWithLifecycle()
 
     ScreenScaffold(title = "Apps", onBack = onBack) {
         Column(
@@ -1002,186 +740,88 @@ fun AppsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             StatusMessageCard(viewModel)
-
-            GSectionHeader("Apps on child device")
-            Text(
-                "\"Open on child\" asks the child phone to open that app. " +
-                    "If auto-approve is off, it waits in Approvals on the child phone.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
+            if (!connected || !online) {
+                DeviceGateCard(viewModel)
+            }
             if (childApps.isEmpty()) {
                 SectionCard {
-                    GPill("UNAVAILABLE", GuardianColors.Warning)
-                    Spacer(Modifier.height(8.dp))
                     Text(
-                        "No child apps synced yet. Open Guardian on the child " +
-                            "phone (paired with your email + code), or request a sync.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (connected) "No apps yet" else "No device connected",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium
                     )
                     Spacer(Modifier.height(12.dp))
                     SecondaryButton(
-                        text = "Request app sync",
+                        text = "Sync apps",
                         onClick = {
-                            viewModel.sendCommand("REQUEST_SYNC", "Parent requested an app sync")
+                            viewModel.sendCommand("REQUEST_SYNC", "apps")
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = online
                     )
                 }
             } else {
+                // Uniform rows: same height, icon, labels and one Open
+                // button per app. Open launches the app on the child
+                // phone with live screen share; parent goes to that view.
                 childApps.sortedBy { it.label.lowercase() }.forEach { app ->
-                    val (status, color) = statusFor(app.packageName, known = true)
+                    val label = app.label.ifBlank { app.packageName }
                     SectionCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.fillMaxWidth().height(48.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier.size(48.dp).background(
+                                    GuardianBlue.copy(alpha = 0.14f),
+                                    RoundedCornerShape(14.dp)
+                                ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    label.trim().firstOrNull()?.uppercase() ?: "A",
+                                    fontWeight = FontWeight.Bold,
+                                    color = GuardianBlue,
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(app.label.ifBlank { app.packageName },
-                                    fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    label,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
                                 Text(
                                     app.packageName,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
-                                appBlocks[app.packageName]?.let { range ->
-                                    Text("Blocked $range",
-                                        color = GuardianColors.Warning,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold)
-                                }
                             }
-                            GPill(status, color)
+                            Spacer(Modifier.width(12.dp))
+                            PremiumButton(
+                                text = "Open",
+                                onClick = {
+                                    viewModel.openChildApp(app.packageName, label)
+                                    navigate(Routes.SCREEN_SHARE)
+                                },
+                                modifier = Modifier.width(96.dp),
+                                enabled = online
+                            )
                         }
-                        Spacer(Modifier.height(8.dp))
-                        SecondaryButton(
-                            text = "Open on child",
-                            onClick = { viewModel.openChildApp(app.packageName, app.label) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        SettingToggleRow(
-                            title = "Restrict this app",
-                            subtitle = "Age-appropriate restriction rule for the child device",
-                            checked = app.packageName in restrictedPackages,
-                            onCheckedChange = {
-                                viewModel.setAppRestricted(app.packageName, app.label, it)
-                            }
-                        )
-                        SettingToggleRow(
-                            title = "Scheduled block",
-                            subtitle = appBlocks[app.packageName]?.let { "Blocked $it daily" }
-                                ?: "Block during chosen hours",
-                            checked = app.packageName in appBlocks,
-                            onCheckedChange = { on ->
-                                if (on) {
-                                    scheduleTarget = app.packageName to app.label
-                                } else {
-                                    viewModel.setAppBlock(app.packageName, app.label, null)
-                                }
-                            }
-                        )
                     }
                 }
                 SecondaryButton(
-                    text = "Request app sync",
-                    onClick = {
-                        viewModel.sendCommand("REQUEST_SYNC", "Parent requested an app sync")
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                    text = "Sync apps",
+                    onClick = { viewModel.sendCommand("REQUEST_SYNC", "apps") },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = online
                 )
-            }
-
-            GSectionHeader("Apps on this phone")
-            Text(
-                "Launcher apps on this phone with today's usage. Marking an app " +
-                    "restricted saves a safety rule; enforcement on the child device " +
-                    "uses Android's supported parental-control mechanisms. Guardian " +
-                    "never silently installs, uninstalls or modifies apps. " +
-                    "\"Open on child\" also works from here if the same app exists " +
-                    "on the child device.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (apps.isEmpty()) {
-                SectionCard {
-                    Text("Loading installed apps…",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else {
-                apps.forEach { app ->
-                    val usage = usageByPackage[app.packageName]
-                    val (status, color) = statusFor(app.packageName, known = true)
-                    SectionCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AppIcon(packageName = app.packageName)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(app.label, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    app.packageName,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                Text(
-                                    if (usage != null) {
-                                        "Today: ${Format.durationMillis(usage.foregroundMillis)} • last used " +
-                                            Format.relativeTime(
-                                                usage.lastUsedMillis, System.currentTimeMillis()
-                                            )
-                                    } else {
-                                        "Not used today"
-                                    },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                appBlocks[app.packageName]?.let { range ->
-                                    Text("Blocked $range",
-                                        color = GuardianColors.Warning,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                            GPill(status, color)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        SecondaryButton(
-                            text = "Open on child",
-                            onClick = { viewModel.openChildApp(app.packageName, app.label) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        SettingToggleRow(
-                            title = "Restrict this app",
-                            subtitle = "Age-appropriate restriction rule for the child device",
-                            checked = app.packageName in restrictedPackages,
-                            onCheckedChange = {
-                                viewModel.setAppRestricted(app.packageName, app.label, it)
-                            }
-                        )
-                        SettingToggleRow(
-                            title = "Scheduled block",
-                            subtitle = appBlocks[app.packageName]?.let { "Blocked $it daily" }
-                                ?: "Block during chosen hours",
-                            checked = app.packageName in appBlocks,
-                            onCheckedChange = { on ->
-                                if (on) {
-                                    scheduleTarget = app.packageName to app.label
-                                } else {
-                                    viewModel.setAppBlock(app.packageName, app.label, null)
-                                }
-                            }
-                        )
-                    }
-                }
             }
             Spacer(Modifier.height(8.dp))
         }
-    }
-
-    scheduleTarget?.let { (packageName, label) ->
-        TimeRangeDialog(
-            title = "Block $label",
-            initialRange = appBlocks[packageName] ?: "21:00-07:00",
-            onDismiss = { scheduleTarget = null },
-            onSave = { range ->
-                viewModel.setAppBlock(packageName, label, range)
-                scheduleTarget = null
-            }
-        )
     }
 }

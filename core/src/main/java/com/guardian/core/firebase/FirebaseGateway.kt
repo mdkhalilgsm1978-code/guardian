@@ -603,6 +603,26 @@ class FirebaseGateway(private val context: Context) {
         }
     }
 
+    /**
+     * Deletes locally cached transfer files by display name (the same
+     * sanitised names [resolveToCacheFile] writes). Used when a device
+     * disconnects so its Folder media is gone from this phone too, not
+     * just from Firestore. Cache only — originals are never touched.
+     */
+    fun deleteCachedFileTransfers(fileNames: Collection<String>) {
+        try {
+            val dir = File(context.cacheDir, "file_transfers")
+            fileNames.forEach { name ->
+                val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                if (safeName.isNotBlank()) {
+                    try { File(dir, safeName).delete() } catch (e: Exception) { }
+                }
+            }
+        } catch (e: Exception) {
+            // Best-effort cache cleanup.
+        }
+    }
+
     suspend fun uploadFile(
         path: String,
         file: File,

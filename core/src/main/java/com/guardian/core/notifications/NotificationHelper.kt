@@ -32,9 +32,14 @@ object NotificationHelper {
                 description = "Device synchronization updates"
             }
         )
+        // Minimal/small only (v1.5.0): low importance, silent, no badge.
+        // No heads-up/full-screen takeover for capture/share/open-app.
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_SHARING, "Active sharing", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(CHANNEL_SHARING, "Active sharing", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shown while location or screen sharing is active"
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
             }
         )
         manager.createNotificationChannel(
@@ -73,10 +78,49 @@ object NotificationHelper {
     }
 
     /**
+     * Small silent notification (v1.5.0 capture/share/open-app). Never
+     * heads-up, never full-screen. Auto-approved capture/share posts no
+     * alert at all; only the Android-required foreground-service
+     * notification (IMPORTANCE_MIN, title "Guardian") remains, plus the
+     * system camera/mic/screen indicators.
+     */
+    fun showMinimal(context: Context, title: String, body: String = "", notificationId: Int = 4400) {
+        ensureChannels(context)
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        val pendingIntent = launchIntent?.let {
+            PendingIntent.getActivity(
+                context, notificationId, it,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_SHARING)
+            .setSmallIcon(R.drawable.ic_stat_guardian)
+            .setContentTitle(title)
+            .apply { if (body.isNotBlank()) setContentText(body) }
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .setAutoCancel(true)
+            .apply { if (pendingIntent != null) setContentIntent(pendingIntent) }
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+        } catch (e: SecurityException) {
+            // POST_NOTIFICATIONS not granted.
+        }
+    }
+
+    fun cancel(context: Context, notificationId: Int) {
+        try {
+            NotificationManagerCompat.from(context).cancel(notificationId)
+        } catch (e: Exception) { }
+    }
+
+    /**
      * Full-screen intent notification: wakes the screen and opens Guardian.
      * Approval requests are in-app only (inbox + badge) and must NOT use
-     * this. Kept only for incoming calls / dial requests and auto-approved
-     * capture/share that Android forces onto a visible consent screen.
+     * this. Kept only for incoming calls / dial requests, and as the
+     * last-resort Android wake path when a MediaProjection consent screen
+     * cannot be launched from the background any other way.
      * On Android 14+ the user may need to allow full-screen notifications
      * for Guardian in Settings; otherwise it degrades to heads-up.
      */

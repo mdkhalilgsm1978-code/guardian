@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.5.0 — Major redesign + fixes (versionCode 9)
+- New design: deep-teal/indigo palette, rounded icons, uniform
+  buttons/cards/spacing, short labels only. FAQ/support and long
+  explanatory text removed app-wide; no own-device info shown.
+- No device connected: remote features show off/unknown and command
+  buttons are disabled until a device is online.
+- Pending requests expire after 10 seconds without acknowledgement
+  (processing/uploading is never cut); Clear also clears pending;
+  old pending is cleaned on open.
+- Screenshot/photo/video: no full-screen timer/stop screen. Minimal
+  silent notification only; auto-approve ON means no app
+  notification (Android's own camera/consent indicators remain).
+  Front/back camera choice for photo and video.
+- Child apps list: uniform rows with only an Open button; Open
+  launches the app on the child and starts live screen share with
+  sound (playback capture/mic where Android allows) to the parent.
+- Folder media is deleted when the device disconnects.
+- Call audio fixed (audio routing before connect, signaling races,
+  ICE dedupe, TURN fallback).
+- Reconnect after disconnect fixed: re-pairing unhides the device
+  and repairs stranded pairs. NOTE: republish
+  backend/firebase/firestore.rules in the Firebase console.
+- Keeps 1.4.2 battery checklist + drain fixes.
+
 ## 1.4.2 — Battery optimization tick (Realme) + battery drain (versionCode 8)
 - Setup checklist "Battery optimization off" now actually completes on
   Realme/Oppo: Fix opens the Android battery-optimization list first

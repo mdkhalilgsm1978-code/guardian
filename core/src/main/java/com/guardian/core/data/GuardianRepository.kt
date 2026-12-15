@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
@@ -24,7 +25,15 @@ data class SharingFrame(
     val frameBase64: String = "",
     val active: Boolean,
     val deviceId: String,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val audioBase64: String = "",
+    val audioSeq: Long = 0L,
+    val audioSampleRate: Int = 16000,
+    val audioChannels: Int = 1,
+    val audioEncoding: String = "",
+    val audioMode: String = "",
+    val audioError: String = "",
+    val audioUpdatedAtMillis: Long = 0L
 )
 
 /** Child pairing link state, driven by device_links/{childUid}. */
@@ -96,8 +105,9 @@ class GuardianRepository(
      */
     val devices: Flow<List<PairedDevice>> = combine(
         database.pairedDeviceDao().observeAll(),
-        preferences.hiddenDeviceIds
-    ) { list, hidden ->
+        preferences.hiddenDeviceIds,
+        preferences.activeDeviceId
+    ) { list, hidden, activeId ->
         val visible = list.filter { it.deviceId !in hidden }
             .groupBy { it.deviceId }
             .values.map { group ->
@@ -113,9 +123,18 @@ class GuardianRepository(
             .groupBy { it.model.trim().lowercase() + "|" + it.deviceName.trim().lowercase() }
             .values.filter { it.size > 1 }
             .forEach { group ->
+                // A freshly (re)paired device is the real phone, even
+                // if a legacy duplicate row has a newer lastSync: it
+                // must win and must never be auto-hidden (v1.5.0
+                // re-pair bug — the re-paired phone vanished here).
+                fun freshPairing(d: PairedDevice) =
+                    d.paired && !d.revoked && d.pairedAtMillis > 0 &&
+                        now - d.pairedAtMillis < 24 * 60 * 60 * 1000
                 val winner = group.maxWithOrNull(
-                    compareBy<PairedDevice> { if (online(it)) 1 else 0 }
-                        .thenBy { it.lastSyncMillis }.thenBy { it.pairedAtMillis }
+                    compareBy<PairedDevice> { if (freshPairing(it)) 1 else 0 }
+                        .thenBy { if (online(it)) 1 else 0 }
+                        .thenBy { it.pairedAtMillis }
+                        .thenBy { it.lastSyncMillis }
                 )!!
                 group.filter { it.deviceId != winner.deviceId }.forEach { dup ->
                     val longOffline = dup.lastSyncMillis <= 0 ||
@@ -123,7 +142,9 @@ class GuardianRepository(
                     val winnerFresher = online(winner) ||
                         winner.lastSyncMillis > dup.lastSyncMillis + 60 * 60 * 1000 ||
                         winner.pairedAtMillis > dup.pairedAtMillis
-                    if (longOffline && winnerFresher) losers += dup.deviceId
+                    if (longOffline && winnerFresher &&
+                        !freshPairing(dup) && dup.deviceId != activeId
+                    ) losers += dup.deviceId
                 }
             }
         val fresh = losers - autoHideQueued
@@ -200,13 +221,32 @@ class GuardianRepository(
     }
 
     /**
+     * v1.5.0: a parent command the child never acked (still Pending —
+     * not received, or sitting unapproved in the child approval inbox)
+     * expires after [PENDING_COMMAND_TTL_MILLIS]. Processing is the
+     * ack: once the child reports it (capture/upload in flight) the
+     * command is NEVER killed by this timer. REQUEST_TIME is the
+     * child's own request to the parent, so it is exempt.
+     */
+    private fun isStalePending(command: RemoteCommand, now: Long): Boolean {
+        if (command.status != "Pending") return false
+        if (command.type == "REQUEST_TIME" || command.deviceId == "parent") return false
+        val sentAt = maxOf(command.createdAtMillis, command.updatedAtMillis)
+        if (sentAt <= 0L) return true // legacy row with no timestamp
+        return now - sentAt > PENDING_COMMAND_TTL_MILLIS
+    }
+
+    /**
      * Command history for the parent UI: deleted/expired entries never
      * reappear (persistent deleted-id set), failed commands auto-expire
      * after 24h, and completed/failed results the parent already saw in
      * a previous app session are hidden on the next launch. Pending /
      * Processing are never auto-removed. Expired rows are cleaned up
      * silently (cloud delete best-effort); rows carrying a media result
-     * are kept locally so Folder media is unaffected.
+     * are kept locally so Folder media is unaffected. Un-acked Pending
+     * older than 10s is hidden immediately and expired in the
+     * background (see [expireStalePendingCommands]); Processing is
+     * never auto-removed.
      */
     val commands: Flow<List<RemoteCommand>> = combine(
         database.remoteCommandDao().observeAll(),
@@ -223,8 +263,15 @@ class GuardianRepository(
             val expiredRows = expired.filter { commandKey(it) in fresh }
             syncScope.launch { runCatching { purgeCommandHistory(expiredRows) } }
         }
+        val stalePending = list.filter {
+            commandKey(it) !in deletedIds && isStalePending(it, now)
+        }
+        if (stalePending.isNotEmpty()) {
+            syncScope.launch { runCatching { expireStalePendingCommands() } }
+        }
         list.filter {
-            commandKey(it) !in deletedIds && !isExpiredCommand(it, seen, now)
+            commandKey(it) !in deletedIds && !isExpiredCommand(it, seen, now) &&
+                !isStalePending(it, now)
         }
     }
 
@@ -232,7 +279,8 @@ class GuardianRepository(
      * Raw commands for Folder merging: completed media results stay even
      * after their history entry is deleted/seen (Folder media is never
      * removed by history cleanup); failed rows follow history expiry so
-     * old failures leave Folder too. Pending/Processing always shown.
+     * old failures leave Folder too. Processing always shown; un-acked
+     * Pending older than 10s leaves Folder too (v1.5.0).
      */
     val folderCommands: Flow<List<RemoteCommand>> = combine(
         database.remoteCommandDao().observeAll(),
@@ -242,6 +290,7 @@ class GuardianRepository(
         val now = System.currentTimeMillis()
         list.filter { command ->
             when {
+                isStalePending(command, now) -> false
                 !isTerminalCommand(command) -> true
                 command.status == "Completed" -> true
                 else -> commandKey(command) !in deletedIds &&
@@ -310,6 +359,25 @@ class GuardianRepository(
     val folderError: StateFlow<String?> = _folderError.asStateFlow()
     private var folderRegistration: ListenerRegistration? = null
 
+    /**
+     * Devices known revoked/unlinked this session: their Folder media
+     * is filtered out immediately and purged (media only exists while
+     * a device is connected — v1.5.0).
+     */
+    private val revokedDeviceIds = mutableSetOf<String>()
+    /** Devices whose Folder purge already ran this session. */
+    private val folderPurgedDeviceIds = mutableSetOf<String>()
+    /** Approved pairing requests already reconciled this session. */
+    private val reconciledPairingKeys = mutableSetOf<String>()
+    /** When this child last sent a pairing request (stale-link guard). */
+    @Volatile private var lastPairingRequestAtMillis: Long = 0L
+
+    init {
+        // Old un-acked Pending from a previous session is cleaned on
+        // open, before any screen can show it (v1.5.0).
+        syncScope.launch { runCatching { expireStalePendingCommands() } }
+    }
+
     private var linkRegistration: ListenerRegistration? = null
     /** deviceId -> child anonymous uid, learned from device_pairs. */
     private val childUidByDeviceId = mutableMapOf<String, String>()
@@ -332,9 +400,85 @@ class GuardianRepository(
      * Never throws and never surfaces raw Firestore errors to the UI.
      */
     suspend fun removeDevice(device: PairedDevice) {
+        // Folder media exists only while connected: purge it first,
+        // while the parent account can still delete the transfers.
+        runCatching { deleteFolderMediaForDevice(device.deviceId) }
         runCatching { preferences.addHiddenDeviceIds(setOf(device.deviceId)) }
-        runCatching { database.pairedDeviceDao().delete(device) }
+        if (preferences.activeDeviceId.first() == device.deviceId) {
+            runCatching { preferences.setActiveDeviceId(null) }
+        }
+        runCatching { database.pairedDeviceDao().deleteByDeviceId(device.deviceId) }
         runCatching { cloudRemoveDevice(device.deviceId) }
+    }
+
+    /**
+     * Deletes every Folder transfer belonging to [deviceId] — cloud
+     * chunks + metadata, locally cached copies, hidden-id entries so
+     * the listener can never resurrect them, and the media command
+     * rows whose resultUrl would re-add them to Folder. Legacy
+     * transfers with a blank deviceId are matched through their
+     * command. Returns how many transfers were deleted/hidden.
+     * Called on unlink/remove/revoke and child disconnect (v1.5.0).
+     */
+    suspend fun deleteFolderMediaForDevice(deviceId: String): Int {
+        if (deviceId.isBlank()) return 0
+        revokedDeviceIds += deviceId
+        val knownLocalItems = _folderMedia.value.filter { it.deviceId == deviceId }
+        _folderMedia.value = _folderMedia.value.filter { it.deviceId != deviceId }
+        val deviceCommands = runCatching {
+            database.remoteCommandDao().getByDeviceId(deviceId)
+        }.getOrDefault(emptyList())
+        val commandRemoteIds = deviceCommands.map { it.remoteId }
+            .filter { it.isNotBlank() }.toSet()
+        val commandReferences = deviceCommands.map { it.resultUrl.trim() }
+            .filter { it.isNotBlank() }.toSet()
+        var removed = 0
+        val names = mutableListOf<String>()
+        val hiddenIds = mutableSetOf<String>()
+        if (firebase.isConfigured && firebase.currentUid() != null) {
+            firebase.listOwnedDocuments("file_transfers").onSuccess { docs ->
+                docs.forEach { (fileId, data) ->
+                    val reference = "firestore://file_transfers/$fileId"
+                    val belongs = data.str("deviceId", "") == deviceId ||
+                        data.str("commandId", "") in commandRemoteIds ||
+                        reference in commandReferences
+                    if (!belongs) return@forEach
+                    names += data.str("name", "")
+                    hiddenIds += fileId
+                    hiddenIds += reference
+                    if (firebase.deleteFileTransfer(fileId).isSuccess) {
+                        removed++
+                    } else {
+                        queueCloudDelete("file_transfers", fileId)
+                        removed++
+                    }
+                }
+            }
+        }
+        // Locally known items (covers offline / cloud list failure).
+        knownLocalItems.forEach { item ->
+            names += item.name
+            hiddenIds += item.fileId
+            hiddenIds += item.reference
+        }
+        hiddenIds += commandReferences
+        if (hiddenIds.isNotEmpty()) {
+            runCatching { preferences.addHiddenFolderIds(hiddenIds) }
+        }
+        firebase.deleteCachedFileTransfers(names.filter { it.isNotBlank() })
+        // Media command rows must not re-add the files via Folder merge.
+        val mediaRows = deviceCommands.filter { it.resultUrl.isNotBlank() }
+        if (mediaRows.isNotEmpty()) {
+            runCatching {
+                preferences.addDeletedCommandIds(mediaRows.map { commandKey(it) })
+            }
+            runCatching {
+                database.remoteCommandDao().deleteByIds(mediaRows.map { it.id })
+            }
+        }
+        runCatching { database.galleryDao().deleteByDeviceId(deviceId) }
+        _folderMedia.value = _folderMedia.value.filter { it.deviceId != deviceId }
+        return removed
     }
 
     /** Deletes local rows for hidden duplicates; hidden ids stay hidden. */
@@ -344,7 +488,8 @@ class GuardianRepository(
         val rows = database.pairedDeviceDao().observeAll().first()
             .filter { it.deviceId in hidden }
         rows.forEach { row ->
-            runCatching { database.pairedDeviceDao().delete(row) }
+            runCatching { deleteFolderMediaForDevice(row.deviceId) }
+            runCatching { database.pairedDeviceDao().deleteByDeviceId(row.deviceId) }
             runCatching { cloudRemoveDevice(row.deviceId) }
         }
         return rows.size
@@ -375,6 +520,16 @@ class GuardianRepository(
                 if (link != null && link["ownerUid"] == uid) {
                     val r = firebase.deleteDocument("device_links", childUid)
                     if (r.isFailure) queueCloudDelete("device_links", childUid)
+                }
+            }
+            if (!childUid.isNullOrBlank()) {
+                // So an approved-request reconcile can never resurrect
+                // a device the parent deliberately removed.
+                val request = firebase.getDocument("pairing_requests", childUid)
+                    .getOrNull()
+                if (request != null && request["ownerUid"] == uid) {
+                    val r = firebase.deleteDocument("pairing_requests", childUid)
+                    if (r.isFailure) queueCloudDelete("pairing_requests", childUid)
                 }
             }
             val r = firebase.deleteDocument("device_pairs", deviceId)
@@ -695,14 +850,15 @@ class GuardianRepository(
      * persistent deleted set first (cloud listener can never resurrect
      * them), local rows without a media result are deleted (media rows
      * stay for Folder), cloud delete is best-effort/silent with a quiet
-     * retry queue. Pending/Processing are never removed here.
+     * retry queue. Callers decide which statuses are included.
      */
     private suspend fun purgeCommandHistory(rows: Collection<RemoteCommand>) {
-        val terminal = rows.filter { isTerminalCommand(it) }
-        if (terminal.isEmpty()) return
-        runCatching { preferences.addDeletedCommandIds(terminal.map { commandKey(it) }) }
-        terminal.forEach { command ->
-            if (command.resultUrl.isBlank()) {
+        if (rows.isEmpty()) return
+        runCatching { preferences.addDeletedCommandIds(rows.map { commandKey(it) }) }
+        rows.forEach { command ->
+            // A deleted Pending row has no media result by definition;
+            // completed media rows stay locally for Folder.
+            if (command.resultUrl.isBlank() || command.status == "Pending") {
                 runCatching { database.remoteCommandDao().deleteById(command.id) }
             }
             if (command.remoteId.isNotBlank() && firebase.isConfigured) {
@@ -714,16 +870,73 @@ class GuardianRepository(
         }
     }
 
-    /** Delete one completed/failed history entry. */
+    /**
+     * v1.5.0: expires every un-acked Pending command older than 10s:
+     * marked Failed in the cloud first (so a child that receives it
+     * late, or still shows its approval dialog, can see it is dead),
+     * then hidden/deleted locally. Processing (acked, uploading) is
+     * never touched. Safe to call repeatedly and on either phone.
+     * Returns how many commands expired.
+     */
+    suspend fun expireStalePendingCommands(): Int {
+        val now = System.currentTimeMillis()
+        val stale = runCatching { database.remoteCommandDao().getAll() }
+            .getOrDefault(emptyList())
+            .filter { isStalePending(it, now) }
+        if (stale.isEmpty()) return 0
+        val deletedIds = preferences.deletedCommandIds.first()
+        val rows = stale.filter { commandKey(it) !in deletedIds }
+        if (rows.isEmpty()) return 0
+        runCatching { preferences.addDeletedCommandIds(rows.map { commandKey(it) }) }
+        rows.forEach { command ->
+            if (command.remoteId.isNotBlank() && firebase.isConfigured) {
+                // Status first, delete after: never leave a live
+                // Pending document the child could still execute.
+                firebase.updateDocument(
+                    "remote_commands", command.remoteId,
+                    mapOf(
+                        "status" to "Failed",
+                        "resultText" to "Expired: the child device did not " +
+                            "acknowledge or approve within 10 seconds. " +
+                            "Please send it again.",
+                        "updatedAtMillis" to now,
+                        "ownerUid" to (firebase.currentOwnerUid() ?: "")
+                    )
+                )
+            }
+            runCatching {
+                database.remoteCommandDao().update(
+                    command.copy(
+                        status = "Failed",
+                        resultText = "Expired: not acknowledged within 10 seconds.",
+                        updatedAtMillis = now
+                    )
+                )
+            }
+            runCatching { database.remoteCommandDao().deleteById(command.id) }
+        }
+        return rows.size
+    }
+
+    /**
+     * Delete one history entry — completed, failed OR still Pending
+     * (v1.5.0: a Pending row the parent deletes disappears from
+     * Commands and Folder and its cloud document is deleted so the
+     * child never executes it late).
+     */
     suspend fun deleteCommandHistory(command: RemoteCommand) =
         purgeCommandHistory(listOf(command))
 
-    /** Clear all completed/failed history; pending work is untouched. */
+    /**
+     * Clear all completed/failed history AND every un-acked Pending
+     * command (v1.5.0). Processing commands are left alone: the child
+     * acked them and an upload may be in flight.
+     */
     suspend fun clearCommandHistory(): Int {
-        val terminal = database.remoteCommandDao().getAll()
-            .filter { isTerminalCommand(it) }
-        purgeCommandHistory(terminal)
-        return terminal.size
+        val rows = database.remoteCommandDao().getAll()
+            .filter { isTerminalCommand(it) || it.status == "Pending" }
+        purgeCommandHistory(rows)
+        return rows.size
     }
 
     /**
@@ -752,6 +965,12 @@ class GuardianRepository(
             )
         } else {
             queueSync("COMMAND", "$deviceId|$type|$payload")
+        }
+        // Un-acked after 10s => auto-expire (no-op if the child acked
+        // with Processing in the meantime).
+        syncScope.launch {
+            delay(PENDING_COMMAND_TTL_MILLIS + 500L)
+            runCatching { expireStalePendingCommands() }
         }
         return id
     }
@@ -1001,6 +1220,7 @@ class GuardianRepository(
                 "That code is incomplete. Ask your parent to generate a new code."))
         }
         preferences.setPendingParentEmail(email)
+        lastPairingRequestAtMillis = System.currentTimeMillis()
         val pushed = firebase.pushDocument(
             "pairing_requests", childUid,
             mapOf(
@@ -1020,6 +1240,8 @@ class GuardianRepository(
                 "Could not send the pairing request: " +
                     (pushed.exceptionOrNull()?.message ?: "unknown error")))
         }
+        revokedDeviceIds -= deviceId
+        folderPurgedDeviceIds -= deviceId
         _pairingLink.value = PairingLinkState(waiting = true, parentEmail = email, deviceId = deviceId)
         startChildLinkListener()
         return Result.success(
@@ -1038,12 +1260,39 @@ class GuardianRepository(
         linkRegistration?.remove()
         linkRegistration = firebase.listenDocument("device_links", childUid) { data ->
             syncScope.launch {
-                if (data == null) return@launch
+                if (data == null) {
+                    // Link document deleted (parent removed this
+                    // device): a previously connected child must show
+                    // disconnected, not stay Connected forever. A
+                    // merely waiting child has no link doc yet.
+                    val wasConnected = _pairingLink.value.connected ||
+                        !preferences.pairedOwnerUid.first().isNullOrBlank()
+                    if (wasConnected) {
+                        preferences.setPairedOwner(null, null)
+                        preferences.setPairedParentName(null)
+                        preferences.setSession(null, null)
+                        _pairingLink.value = PairingLinkState(revoked = true)
+                        _folderMedia.value = emptyList()
+                        stopLiveSync()
+                    }
+                    return@launch
+                }
                 val active = data["active"] as? Boolean ?: false
                 val ownerUid = data["ownerUid"] as? String ?: ""
                 val parentEmail = data["parentEmail"] as? String ?: ""
                 val deviceId = (data["deviceId"] as? String)?.takeIf { it.isNotBlank() }
                     ?: ensureStableDeviceId()
+                val linkUpdatedAt = (data["updatedAtMillis"] as? Number)?.toLong() ?: 0L
+                // Stale link from a previous pairing (same anonymous
+                // uid reused after revoke): while a newer request is
+                // waiting, an old inactive/other-parent link must not
+                // flip this phone to revoked/connected prematurely.
+                if (_pairingLink.value.waiting &&
+                    lastPairingRequestAtMillis > 0L &&
+                    linkUpdatedAt in 1 until lastPairingRequestAtMillis
+                ) {
+                    return@launch
+                }
                 if (active && ownerUid.isNotBlank()) {
                     val wasConnected = _pairingLink.value.connected &&
                         _pairingLink.value.ownerUid == ownerUid
@@ -1084,6 +1333,7 @@ class GuardianRepository(
                         _pairingLink.value = PairingLinkState(
                             revoked = true, parentEmail = parentEmail, deviceId = deviceId
                         )
+                        _folderMedia.value = emptyList()
                         stopLiveSync()
                     }
                 }
@@ -1101,14 +1351,31 @@ class GuardianRepository(
      * valid. Idempotent — re-delivered snapshots rewrite the same
      * device_links/{childUid} and device_pairs/{deviceId} documents, so
      * no duplicate devices can appear.
+     *
+     * v1.5.0 re-pair fix: approval UNHIDES the deviceId first (a
+     * previously unlinked/removed or auto-hidden duplicate id stayed
+     * hidden forever, so the child showed Connected while the parent
+     * never saw the phone), writes device_pairs BEFORE device_links
+     * (the child only shows Connected once the parent-side record
+     * exists), checks both write results before marking the code used
+     * / request approved (a failed write leaves the request pending
+     * so the next snapshot retries instead of stranding the pair),
+     * deactivates any stale link for the same deviceId under an old
+     * anonymous uid, stamps a fresh pairedAt/lastSync when the device
+     * was revoked/hidden/absent, and makes it the active device.
      */
     private suspend fun approvePairingRequest(childUid: String, data: Map<String, Any?>) {
         val ownerUid = firebase.currentUid() ?: return
         if (data.str("ownerUid", "") != ownerUid) return
-        if (data.str("status", "") == "approved") return
-        val code = data.str("code", "")
         val deviceId = data.str("deviceId", "")
-        if (code.isBlank() || deviceId.isBlank() || childUid.isBlank()) return
+        if (deviceId.isBlank() || childUid.isBlank()) return
+        if (data.str("status", "") == "approved") {
+            reconcileApprovedPairing(childUid, data, ownerUid)
+            return
+        }
+        if (data.str("status", "") != "pending") return
+        val code = data.str("code", "")
+        if (code.isBlank()) return
         val codeDoc = firebase.getDocument("pairing_codes", code).getOrNull() ?: return
         val problem = pairingManager.validateRemoteCode(
             enteredEmail = data.str("parentEmail", ""),
@@ -1122,18 +1389,28 @@ class GuardianRepository(
         val parentEmail = data.str("parentEmail", firebase.currentEmail() ?: "")
         val now = System.currentTimeMillis()
         val existing = database.pairedDeviceDao().find(deviceId)
-        firebase.pushDocument(
-            "device_links", childUid,
-            mapOf(
-                "ownerUid" to ownerUid,
-                "childUid" to childUid,
-                "deviceId" to deviceId,
-                "parentEmail" to parentEmail,
-                "active" to true,
-                "updatedAtMillis" to now
+        val wasHidden = deviceId in preferences.hiddenDeviceIds.first()
+        val freshPairing = existing == null || existing.revoked || wasHidden
+        val pairedAt = if (freshPairing) now else existing.pairedAtMillis
+        // Unhide BEFORE any listener can skip this deviceId again.
+        runCatching { preferences.removeHiddenDeviceIds(setOf(deviceId)) }
+        revokedDeviceIds -= deviceId
+        folderPurgedDeviceIds -= deviceId
+        // Stale link under an old anonymous uid (child disconnected,
+        // signed out, reconnected as a new uid): deactivate it so only
+        // one live link exists per physical device.
+        val previousPair = firebase.getDocument("device_pairs", deviceId).getOrNull()
+        val previousChildUid = previousPair?.get("childUid") as? String
+        if (!previousChildUid.isNullOrBlank() && previousChildUid != childUid &&
+            previousPair?.get("ownerUid") == ownerUid
+        ) {
+            firebase.updateDocument(
+                "device_links", previousChildUid,
+                mapOf("active" to false, "updatedAtMillis" to now)
             )
-        )
-        firebase.pushDocument(
+            firebase.deleteDocument("pairing_requests", previousChildUid)
+        }
+        val pairWritten = firebase.pushDocument(
             "device_pairs", deviceId,
             mapOf(
                 "ownerUid" to ownerUid,
@@ -1144,10 +1421,24 @@ class GuardianRepository(
                 "model" to data.str("model", ""),
                 "paired" to true,
                 "revoked" to false,
-                "pairedAt" to (existing?.pairedAtMillis ?: now),
-                "pairedAtMillis" to (existing?.pairedAtMillis ?: now)
+                "pairedAt" to pairedAt,
+                "pairedAtMillis" to pairedAt,
+                "updatedAtMillis" to now
             )
         )
+        if (pairWritten.isFailure) return // stays pending; snapshot retries
+        val linkWritten = firebase.pushDocument(
+            "device_links", childUid,
+            mapOf(
+                "ownerUid" to ownerUid,
+                "childUid" to childUid,
+                "deviceId" to deviceId,
+                "parentEmail" to parentEmail,
+                "active" to true,
+                "updatedAtMillis" to now
+            )
+        )
+        if (linkWritten.isFailure) return // stays pending; snapshot retries
         firebase.updateDocument(
             "pairing_codes", code,
             mapOf(
@@ -1173,11 +1464,13 @@ class GuardianRepository(
                 revoked = false,
                 batteryPercent = existing?.batteryPercent ?: 0,
                 networkType = existing?.networkType ?: "",
-                lastSyncMillis = existing?.lastSyncMillis ?: now,
-                pairedAtMillis = existing?.pairedAtMillis ?: now
+                lastSyncMillis = now,
+                pairedAtMillis = pairedAt
             )
         )
-        if (existing == null) {
+        // The phone that just paired is the one the parent is looking at.
+        runCatching { preferences.setActiveDeviceId(deviceId) }
+        if (freshPairing) {
             addAlert(
                 "SYNC", "Device connected",
                 data.str("deviceName", "Child device") + " is now connected to Guardian Parent."
@@ -1186,13 +1479,150 @@ class GuardianRepository(
     }
 
     /**
-     * Parent side: revoke/unlink a device everywhere — local row,
-     * device_pairs (revoked) and device_links (active=false, which the
-     * child sees as disconnected). Legacy devices without a known child
-     * uid are looked up in device_pairs first.
+     * An already-approved request whose device is missing/hidden on
+     * this parent phone (approved before the v1.5.0 unhide fix, or
+     * Room was cleared): if the cloud link is still active and the
+     * pair is not revoked, restore visibility once per session.
+     * Revoked/removed devices have their request marked revoked or
+     * deleted by [revokeDeviceAndLink]/[cloudRemoveDevice], and a
+     * revoked pair / inactive link is never resurrected here.
+     */
+    private suspend fun reconcileApprovedPairing(
+        childUid: String,
+        data: Map<String, Any?>,
+        ownerUid: String
+    ) {
+        val deviceId = data.str("deviceId", "")
+        if (deviceId.isBlank()) return
+        val key = "$childUid|$deviceId|${data.long("approvedAtMillis")}"
+        if (!reconciledPairingKeys.add(key)) return
+        val link = firebase.getDocument("device_links", childUid).getOrNull()
+        if (link == null || link["ownerUid"] != ownerUid ||
+            link["active"] != true || link["deviceId"] != deviceId
+        ) return
+        val pair = firebase.getDocument("device_pairs", deviceId).getOrNull()
+        if (pair != null && (pair["ownerUid"] != ownerUid ||
+                pair["revoked"] == true || pair["paired"] == false)
+        ) return
+        val now = System.currentTimeMillis()
+        val existing = database.pairedDeviceDao().find(deviceId)
+        val wasHidden = deviceId in preferences.hiddenDeviceIds.first()
+        if (existing != null && !existing.revoked && !wasHidden) {
+            childUidByDeviceId[deviceId] = childUid
+            return // already visible; nothing to repair
+        }
+        runCatching { preferences.removeHiddenDeviceIds(setOf(deviceId)) }
+        revokedDeviceIds -= deviceId
+        folderPurgedDeviceIds -= deviceId
+        childUidByDeviceId[deviceId] = childUid
+        if (pair == null) {
+            // Link active but pair record missing (interrupted older
+            // approval): recreate it so parent listeners agree.
+            firebase.pushDocument(
+                "device_pairs", deviceId,
+                mapOf(
+                    "ownerUid" to ownerUid,
+                    "deviceId" to deviceId,
+                    "childUid" to childUid,
+                    "name" to data.str("deviceName", "Child device"),
+                    "deviceName" to data.str("deviceName", "Child device"),
+                    "model" to data.str("model", ""),
+                    "paired" to true,
+                    "revoked" to false,
+                    "pairedAt" to now,
+                    "pairedAtMillis" to now,
+                    "updatedAtMillis" to now
+                )
+            )
+        }
+        database.pairedDeviceDao().upsert(
+            PairedDevice(
+                deviceId = deviceId,
+                deviceName = data.str(
+                    "deviceName",
+                    pair?.str("deviceName", existing?.deviceName ?: "Child device")
+                        ?: existing?.deviceName ?: "Child device"
+                ),
+                model = data.str("model", existing?.model ?: ""),
+                androidVersion = existing?.androidVersion ?: "",
+                ownerParentId = data.str("parentEmail", existing?.ownerParentId ?: ""),
+                paired = true,
+                revoked = false,
+                batteryPercent = existing?.batteryPercent ?: 0,
+                networkType = existing?.networkType ?: "",
+                lastSyncMillis = maxOf(existing?.lastSyncMillis ?: 0L, now),
+                pairedAtMillis = now
+            )
+        )
+        if (preferences.activeDeviceId.first().isNullOrBlank()) {
+            runCatching { preferences.setActiveDeviceId(deviceId) }
+        }
+    }
+
+    /**
+     * Child side disconnect (parent disconnect code already validated
+     * by the caller): tells the cloud BEFORE signing out — Folder
+     * media for this device is deleted while the link still grants
+     * access, the pairing request is deleted, and device_pairs /
+     * device_links are marked revoked/inactive (Firestore rules allow
+     * a linked child to revoke only itself; with older rules these
+     * two writes fail best-effort and the parent-side reconcile still
+     * cannot resurrect the device once it re-pairs). Local pairing
+     * state is cleared and live sync stops. The caller must invoke
+     * this BEFORE firebase.signOut().
+     */
+    suspend fun disconnectChildDevice(): String {
+        val deviceId = ensureStableDeviceId()
+        val childUid = firebase.currentUid()
+        runCatching { deleteFolderMediaForDevice(deviceId) }
+        if (firebase.isConfigured && !childUid.isNullOrBlank()) {
+            // Order matters: pair/status first (rules check the still
+            // active link), link deactivation last.
+            firebase.updateDocument(
+                "device_pairs", deviceId,
+                mapOf(
+                    "revoked" to true, "paired" to false,
+                    "revokedAtMillis" to System.currentTimeMillis(),
+                    "ownerUid" to (firebase.currentOwnerUid() ?: "")
+                )
+            )
+            firebase.deleteDocument("device_status", deviceId)
+            firebase.deleteDocument("pairing_requests", childUid)
+            firebase.updateDocument(
+                "device_links", childUid,
+                mapOf(
+                    "active" to false,
+                    "updatedAtMillis" to System.currentTimeMillis(),
+                    "ownerUid" to (firebase.currentOwnerUid() ?: "")
+                )
+            )
+        }
+        stopChildLinkListener()
+        stopLiveSync()
+        preferences.setPairedOwner(null, null)
+        preferences.setPairedParentName(null)
+        preferences.setSession(null, null)
+        _pairingLink.value = PairingLinkState(revoked = true, deviceId = deviceId)
+        _folderMedia.value = emptyList()
+        return "Disconnected. This device and its Folder media were removed from the parent."
+    }
+
+    /**
+     * Parent side: revoke/unlink a device everywhere — Folder media
+     * deleted first (media only while connected), local row revoked,
+     * pairing request marked revoked (so reconcile can never
+     * resurrect it), device_pairs revoked and device_links
+     * active=false, which the child sees as disconnected. Legacy
+     * devices without a known child uid are looked up in device_pairs
+     * first. The active-device selection is cleared if it pointed at
+     * this device.
      */
     suspend fun revokeDeviceAndLink(deviceId: String) {
+        runCatching { deleteFolderMediaForDevice(deviceId) }
         runCatching { database.pairedDeviceDao().revoke(deviceId) }
+        if (preferences.activeDeviceId.first() == deviceId) {
+            runCatching { preferences.setActiveDeviceId(null) }
+        }
         if (!firebase.isConfigured) return
         val uid = firebase.currentUid() ?: return
         // Only touch docs this parent owns; legacy missing/foreign
@@ -1203,6 +1633,14 @@ class GuardianRepository(
         if (childUid.isNullOrBlank()) childUid = pair?.get("childUid") as? String
         val now = System.currentTimeMillis()
         if (!childUid.isNullOrBlank()) {
+            val request = firebase.getDocument("pairing_requests", childUid)
+                .getOrNull()
+            if (request != null && request["ownerUid"] == uid) {
+                firebase.updateDocument(
+                    "pairing_requests", childUid,
+                    mapOf("status" to "revoked", "revokedAtMillis" to now)
+                )
+            }
             val link = firebase.getDocument("device_links", childUid).getOrNull()
             if (link != null && link["ownerUid"] == uid) {
                 val r = firebase.updateDocument(
@@ -1400,6 +1838,7 @@ class GuardianRepository(
         stopLiveSync()
         liveRole = role
         liveOwnerUid = ownerUid
+        syncScope.launch { runCatching { expireStalePendingCommands() } }
         if (role == "CHILD") startChildLinkListener()
         commandHandler = onRemoteCommand
         val regs = mutableListOf<ListenerRegistration>()
@@ -1434,11 +1873,28 @@ class GuardianRepository(
                 syncScope.launch {
                     val hiddenIds = preferences.hiddenDeviceIds.first()
                     docs.forEach { (deviceId, data) ->
-                        if (deviceId in hiddenIds) return@forEach
                         val childUid = data.str("childUid", "")
                         if (childUid.isNotBlank()) childUidByDeviceId[deviceId] = childUid
                         val existing = database.pairedDeviceDao().find(deviceId)
                         val revoked = data["revoked"] as? Boolean ?: (existing?.revoked ?: false)
+                        if (revoked) {
+                            // Child disconnected / parent revoked on
+                            // another phone: Folder media goes too,
+                            // and the active selection must not keep
+                            // pointing at a dead device.
+                            revokedDeviceIds += deviceId
+                            _folderMedia.value = _folderMedia.value
+                                .filter { it.deviceId != deviceId }
+                            if (preferences.activeDeviceId.first() == deviceId) {
+                                preferences.setActiveDeviceId(null)
+                            }
+                            if (folderPurgedDeviceIds.add(deviceId)) {
+                                deleteFolderMediaForDevice(deviceId)
+                            }
+                        } else {
+                            revokedDeviceIds -= deviceId
+                        }
+                        if (deviceId in hiddenIds) return@forEach
                         database.pairedDeviceDao().upsert(
                             PairedDevice(
                                 deviceId = deviceId,
@@ -1534,7 +1990,26 @@ class GuardianRepository(
                             )
                         )
                     }
+                    if (role == "PARENT" &&
+                        isStalePending(incoming, System.currentTimeMillis())
+                    ) {
+                        expireStalePendingCommands()
+                    }
                     if (role == "CHILD" && incoming.type.isNotBlank()) {
+                        // Un-acked Pending older than 10s is dead: fail
+                        // it visibly instead of executing/approving a
+                        // request the parent already expired.
+                        if (incoming.status == "Pending" &&
+                            isStalePending(incoming, System.currentTimeMillis()) &&
+                            handledCommandIds.add(remoteId)
+                        ) {
+                            reportCommandResult(
+                                remoteId, "Failed",
+                                resultText = "Expired: not acknowledged or " +
+                                    "approved within 10 seconds. Please send it again."
+                            )
+                            return@forEach
+                        }
                         // UI/consent commands (camera, screenshot, share,
                         // call) must not fire long after they were sent:
                         // a stale request is failed visibly instead of
@@ -1706,14 +2181,26 @@ class GuardianRepository(
         }?.let { regs += it }
 
         listenParentOnly("sharing_sessions") { docs ->
-            val latest = docs.maxByOrNull { it.second.long("updatedAtMillis") }
+            val latest = docs.maxByOrNull {
+                maxOf(it.second.long("updatedAtMillis"), it.second.long("audioUpdatedAtMillis"))
+            }
             _sharingFrame.value = latest?.let { (_, data) ->
                 SharingFrame(
                     frameUrl = data.str("frameUrl", ""),
                     frameBase64 = data.str("frameBase64", ""),
                     active = data["active"] as? Boolean ?: false,
                     deviceId = data.str("deviceId", ""),
-                    updatedAtMillis = data.long("updatedAtMillis")
+                    updatedAtMillis = data.long("updatedAtMillis"),
+                    audioBase64 = data.str("audioBase64", ""),
+                    audioSeq = data.long("audioSeq"),
+                    audioSampleRate = data.long("audioSampleRate").toInt()
+                        .takeIf { it > 0 } ?: 16000,
+                    audioChannels = data.long("audioChannels").toInt()
+                        .takeIf { it > 0 } ?: 1,
+                    audioEncoding = data.str("audioEncoding", ""),
+                    audioMode = data.str("audioMode", ""),
+                    audioError = data.str("audioError", ""),
+                    audioUpdatedAtMillis = data.long("audioUpdatedAtMillis")
                 )
             }
         }?.let { regs += it }
@@ -1800,7 +2287,8 @@ class GuardianRepository(
                         deviceId = data.str("deviceId", ""),
                         commandRemoteId = data.str("commandId", "")
                     )
-                }.sortedByDescending { it.createdAtMillis }
+                }.filter { it.deviceId !in revokedDeviceIds }
+                    .sortedByDescending { it.createdAtMillis }
             },
             onError = { message ->
                 _folderLoading.value = false
@@ -1864,6 +2352,7 @@ class GuardianRepository(
             deviceId,
             mapOf(
                 "deviceId" to deviceId,
+                "childUid" to (firebase.currentUid() ?: ""),
                 "deviceName" to deviceName,
                 "model" to model,
                 "androidVersion" to androidVersion,
@@ -2070,6 +2559,8 @@ class GuardianRepository(
         const val DEFAULT_CONVERSATION = "family"
         /** Camera/screenshot/share/call requests older than this expire. */
         const val MEDIA_COMMAND_MAX_AGE_MILLIS = 30L * 60L * 1000L
+        /** Un-acked Pending commands expire after this long (v1.5.0). */
+        const val PENDING_COMMAND_TTL_MILLIS = 10_000L
         /** Failed commands leave history/Folder after this long. */
         const val FAILED_COMMAND_TTL_MILLIS = 24L * 60L * 60L * 1000L
         /** Process start: results seen before this hide from history. */

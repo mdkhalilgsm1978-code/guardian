@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -66,10 +68,20 @@
             </intent-filter>
         </activity>
 
+        <!-- Screen share/screenshot: mediaProjection (+ microphone when
+             share audio uses the mic). Minimal notification only. -->
         <service
             android:name="com.guardian.parental.child.service.ScreenShareService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection|microphone" />
+
+        <!-- Photo/video capture in background/screen-off as Android
+             allows: camera (+ microphone for video audio). Minimal
+             notification; system camera/mic indicators still show. -->
+        <service
+            android:name="com.guardian.parental.child.service.CameraCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="camera|microphone" />
 
         <!-- Child-mode background connection: minimal silent notification,
              keeps the command listener alive with the screen off. -->

@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Guardian Firestore security rules (v1.4.0).
+// Guardian Firestore security rules (v1.5.0).
 //
 // Identity model:
 // - Parent phone: signed in with the parent email/password account.
@@ -98,9 +98,18 @@ service cloud.firestore {
     match /device_links/{childUid} {
       allow read: if signedIn()
         && (request.auth.uid == childUid || isOwner(resource.data));
-      // Only the parent creates/revokes links.
+      // Only the parent creates links. v1.5.0: a child that
+      // disconnects with the parent code may deactivate ONLY its own
+      // link (active -> false, identity fields unchanged), so the
+      // parent stops seeing it as connected and re-pairing starts
+      // from a clean state.
       allow create: if isOwner(request.resource.data);
-      allow update: if isOwner(resource.data) && keepsOwner();
+      allow update: if (isOwner(resource.data)
+          || (request.auth.uid == childUid
+              && request.resource.data.active == false
+              && request.resource.data.childUid == resource.data.childUid
+              && request.resource.data.deviceId == resource.data.deviceId))
+        && keepsOwner();
       allow delete: if isOwner(resource.data);
     }
 
@@ -108,7 +117,17 @@ service cloud.firestore {
     match /device_pairs/{deviceId} {
       allow read: if canAccess(resource.data);
       allow create: if isOwner(request.resource.data);
-      allow update: if isOwner(resource.data) && keepsOwner();
+      // v1.5.0: a linked child disconnecting with the parent code
+      // may revoke ONLY its own pair record (revoked=true,
+      // paired=false, identity fields unchanged).
+      allow update: if (isOwner(resource.data)
+          || (isLinkedOwner(resource.data.ownerUid)
+              && resource.data.childUid == request.auth.uid
+              && request.resource.data.revoked == true
+              && request.resource.data.paired == false
+              && request.resource.data.childUid == resource.data.childUid
+              && request.resource.data.deviceId == resource.data.deviceId))
+        && keepsOwner();
       allow delete: if isOwner(resource.data);
     }
 
@@ -125,7 +144,11 @@ service cloud.firestore {
       allow read: if canAccess(resource.data);
       allow create: if canAccess(request.resource.data);
       allow update: if canAccess(resource.data) && keepsOwner();
-      allow delete: if isOwner(resource.data);
+      // v1.5.0: child may delete its own status on disconnect
+      // (childUid is stamped by publishDeviceStatus).
+      allow delete: if isOwner(resource.data)
+        || (isLinkedOwner(resource.data.ownerUid)
+            && resource.data.childUid == request.auth.uid);
     }
 
     match /location_shares/{docId} {

@@ -19,13 +19,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,7 +55,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -70,7 +69,7 @@ import com.guardian.core.logic.Format
 
 enum class DeviceConnectionStatus { ONLINE, OFFLINE, SYNCING, PERMISSION_REQUIRED }
 
-/** Premium card chrome: surface fill, 1dp border, subtle shadow, 20dp corners. */
+/** Card chrome: surface fill, 1dp border, subtle shadow, [GuardianRadius.card] corners. */
 @Composable
 private fun guardianCardColors() = CardDefaults.cardColors(
     containerColor = MaterialTheme.colorScheme.surface,
@@ -89,7 +88,7 @@ private fun guardianCardElevation() = CardDefaults.cardElevation(
 @Composable
 private fun IconBadge(icon: ImageVector, contentDescription: String?, tint: Color = GuardianColors.Primary) {
     Box(
-        Modifier.size(48.dp).background(tint.copy(alpha = 0.12f), RoundedCornerShape(14.dp)),
+        Modifier.size(48.dp).background(tint.copy(alpha = 0.12f), RoundedCornerShape(GuardianRadius.badge)),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(24.dp))
@@ -124,7 +123,7 @@ fun GuardianTopBar(
         navigationIcon = {
             if (onBack != null) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                 }
             }
         },
@@ -149,11 +148,12 @@ fun PremiumButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(52.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.height(GuardianSpacing.buttonHeight),
+        shape = RoundedCornerShape(GuardianRadius.button),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = GuardianColors.Primary,
-            contentColor = Color.White,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
             disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
         ),
@@ -173,12 +173,18 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(52.dp),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, GuardianColors.Primary.copy(alpha = if (enabled) 0.55f else 0.25f)),
+        modifier = modifier.height(GuardianSpacing.buttonHeight),
+        shape = RoundedCornerShape(GuardianRadius.button),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 0.55f else 0.2f)
+        ),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = GuardianColors.Primary
+            contentColor = MaterialTheme.colorScheme.primary,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
         )
     ) {
         Text(text, fontWeight = FontWeight.SemiBold,
@@ -194,12 +200,12 @@ fun SectionCard(
 ) {
     Card(
         modifier = modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(GuardianRadius.card),
         colors = guardianCardColors(),
         border = guardianCardBorder(),
         elevation = guardianCardElevation()
     ) {
-        Column(Modifier.padding(18.dp)) { content() }
+        Column(Modifier.padding(GuardianSpacing.cardPadding)) { content() }
     }
 }
 
@@ -292,7 +298,7 @@ fun AvatarInitial(name: String, sizeDp: Int = 48, modifier: Modifier = Modifier)
         modifier = modifier
             .size(sizeDp.dp)
             .background(
-                Brush.linearGradient(listOf(GuardianColors.SecondaryBlue, GuardianColors.Primary)),
+                Brush.linearGradient(listOf(GuardianColors.PrimaryBright, GuardianColors.Indigo)),
                 CircleShape
             )
             .semantics { contentDescription = name },
@@ -330,7 +336,7 @@ fun QuickControlCard(
     }
     Card(
         modifier = modifier.fillMaxWidth().clickable { onClick() },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(GuardianRadius.card),
         colors = guardianCardColors(),
         border = guardianCardBorder(),
         elevation = guardianCardElevation()
@@ -356,7 +362,7 @@ fun QuickControlCard(
                 Spacer(Modifier.width(4.dp))
             }
             Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -395,7 +401,7 @@ fun SettingRow(
             }
         }
         Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -434,7 +440,7 @@ fun ProgressRing(
             )
             if (clamped > 0f) {
                 drawArc(
-                    brush = Brush.linearGradient(listOf(GuardianColors.SecondaryBlue, color)),
+                    brush = Brush.linearGradient(listOf(GuardianColors.IndigoBright, color)),
                     startAngle = -90f,
                     sweepAngle = 360f * clamped,
                     useCenter = false,
@@ -509,7 +515,7 @@ fun DeviceStatusCard(
 fun StatCard(title: String, value: String, subtitle: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     Card(
         modifier = modifier.then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(GuardianRadius.card),
         colors = guardianCardColors(),
         border = guardianCardBorder(),
         elevation = guardianCardElevation()
@@ -549,11 +555,7 @@ fun BatteryCard(percent: Int, modifier: Modifier = Modifier) {
                 Text("Battery", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    when {
-                        clamped <= 20 -> "Low battery — please charge soon."
-                        clamped >= 80 -> "Battery looks healthy."
-                        else -> "Battery level is OK."
-                    },
+                    if (clamped <= 20) "Low" else "OK",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -613,7 +615,7 @@ fun LocationCard(
     SectionCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(
-                Icons.Filled.LocationOn,
+                Icons.Rounded.LocationOn,
                 contentDescription = "Location",
                 tint = if (sharingEnabled) GuardianColors.Primary else GuardianColors.Slate
             )
@@ -623,12 +625,12 @@ fun LocationCard(
                 Spacer(Modifier.height(2.dp))
                 when {
                     !sharingEnabled -> Text(
-                        "Location sharing is off. No location is being shared.",
+                        "Sharing off",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
                     latitude == null || longitude == null -> Text(
-                        "Sharing is on, but no location has been received yet.",
+                        "No location yet",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -654,14 +656,14 @@ fun LocationCard(
 @Composable
 fun PermissionStatusCard(
     title: String,
-    description: String,
+    description: String = "",
     granted: Boolean,
     onRequest: () -> Unit
 ) {
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(
-                if (granted) Icons.Filled.Check else Icons.Filled.Warning,
+                if (granted) Icons.Rounded.Check else Icons.Rounded.Warning,
                 contentDescription = null,
                 tint = if (granted) GuardianColors.Success else GuardianColors.Warning
             )
@@ -669,9 +671,11 @@ fun PermissionStatusCard(
             Column(Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (description.isNotBlank()) {
+                    Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
             if (!granted) {
                 TextButton(onClick = onRequest) {
@@ -694,7 +698,7 @@ fun FeatureGrid(items: List<FeatureItem>, modifier: Modifier = Modifier) {
                 rowItems.forEach { item ->
                     Card(
                         modifier = Modifier.weight(1f).clickable { item.onClick() },
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(GuardianRadius.card),
                         colors = guardianCardColors(),
                         border = guardianCardBorder(),
                         elevation = guardianCardElevation()
@@ -758,7 +762,7 @@ fun BarChart(values: List<Long>, labels: List<String>, modifier: Modifier = Modi
                     val barHeight = ((value.toFloat() / maxValue) * (size.height - 16f)).coerceAtLeast(4f)
                     drawRoundRect(
                         brush = Brush.verticalGradient(
-                            listOf(GuardianColors.SecondaryBlue, GuardianColors.Primary)
+                            listOf(GuardianColors.PrimaryBright, GuardianColors.Indigo)
                         ),
                         topLeft = Offset(index * slotWidth + (slotWidth - barWidth) / 2f, size.height - barHeight),
                         size = Size(barWidth, barHeight),
@@ -822,7 +826,7 @@ fun DeviceListItem(name: String, subtitle: String, status: DeviceConnectionStatu
             ConnectionIndicator(status)
             Spacer(Modifier.width(4.dp))
             Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -843,7 +847,7 @@ fun LoadingAnimation(message: String = "Loading…") {
 }
 
 @Composable
-fun EmptyState(title: String, message: String, actionText: String? = null, onAction: (() -> Unit)? = null) {
+fun EmptyState(title: String, message: String = "", actionText: String? = null, onAction: (() -> Unit)? = null) {
     Column(
         Modifier.fillMaxWidth().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -854,7 +858,7 @@ fun EmptyState(title: String, message: String, actionText: String? = null, onAct
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                Icons.Filled.Info,
+                Icons.Rounded.Info,
                 contentDescription = null,
                 tint = GuardianColors.Primary,
                 modifier = Modifier.size(34.dp)
@@ -862,8 +866,10 @@ fun EmptyState(title: String, message: String, actionText: String? = null, onAct
         }
         Spacer(Modifier.height(14.dp))
         Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(4.dp))
-        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (message.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
         if (actionText != null && onAction != null) {
             Spacer(Modifier.height(16.dp))
             PremiumButton(actionText, onAction)
@@ -875,7 +881,7 @@ fun EmptyState(title: String, message: String, actionText: String? = null, onAct
 fun ErrorState(message: String, onRetry: (() -> Unit)? = null) {
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(Icons.Filled.Warning, contentDescription = null, tint = GuardianColors.Danger)
+            IconBadge(Icons.Rounded.Warning, contentDescription = null, tint = GuardianColors.Danger)
             Spacer(Modifier.width(12.dp))
             Text(message, Modifier.weight(1f), color = GuardianColors.Danger)
             if (onRetry != null) {
@@ -897,7 +903,7 @@ fun ConfirmationDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(GuardianRadius.card),
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -913,7 +919,7 @@ fun ConfirmationDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Cancel")
             }
@@ -922,27 +928,40 @@ fun ConfirmationDialog(
 }
 
 @Composable
-fun SettingToggleRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+fun SettingToggleRow(
+    title: String,
+    subtitle: String = "",
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        Modifier.fillMaxWidth()
+            .height(GuardianSpacing.rowMinHeight)
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                title, fontWeight = FontWeight.SemiBold,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis
+            )
             if (subtitle.isNotBlank()) {
                 Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
-                    maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         Spacer(Modifier.width(12.dp))
         Switch(
-            checked = checked,
+            checked = checked && enabled,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = GuardianColors.Primary,
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
                 uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
                 uncheckedBorderColor = MaterialTheme.colorScheme.outline

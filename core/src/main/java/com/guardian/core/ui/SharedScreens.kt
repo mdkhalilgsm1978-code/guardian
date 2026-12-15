@@ -26,15 +26,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -112,7 +112,7 @@ fun SplashScreen(subtitle: String) {
     LaunchedEffect(Unit) { started = true }
     Box(
         Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(GuardianColors.DarkCardElevated, GuardianColors.DarkNavy, GuardianColors.DarkNavy))
+            Brush.verticalGradient(listOf(GuardianColors.DarkCardElevated, GuardianColors.Primary, GuardianColors.DarkNavy))
         ),
         contentAlignment = Alignment.Center
     ) {
@@ -122,8 +122,6 @@ fun SplashScreen(subtitle: String) {
             Text("GUARDIAN", color = Color.White, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(subtitle, color = GuardianColors.SecondaryText)
-            Spacer(Modifier.height(18.dp))
-            StatusPill(text = "Visible & consent-based", color = GuardianColors.SecondaryBlue, showDot = true)
         }
     }
 }
@@ -235,17 +233,13 @@ fun VaultScreen(repository: GuardianRepository) {
         Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("My Personal Vault", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(
-            "Private to this device. Files are encrypted with a key in the Android Keystore and are never uploaded automatically.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text("Vault", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         if (error != null) ErrorState(error!!)
 
         if (!unlocked) {
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Lock, contentDescription = null, tint = GuardianColors.Accent)
+                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = GuardianColors.Accent)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (pinHash == null) "Create a vault PIN" else "Enter your vault PIN",
@@ -260,7 +254,7 @@ fun VaultScreen(repository: GuardianRepository) {
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     singleLine = true
                 )
                 if (pinHash == null) {
@@ -272,7 +266,7 @@ fun VaultScreen(repository: GuardianRepository) {
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         singleLine = true
                     )
                 }
@@ -325,15 +319,6 @@ fun VaultScreen(repository: GuardianRepository) {
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                if (pinHash != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Forgot your PIN? The vault is encrypted on this device only, so it cannot be recovered remotely. " +
-                            "You can clear Guardian's app data in Android Settings to reset the vault — encrypted files will be lost.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -349,12 +334,12 @@ fun VaultScreen(repository: GuardianRepository) {
                 )
             }
             if (items.isEmpty()) {
-                EmptyState("Vault is empty", "Import a photo, video or document to store it encrypted on this device.")
+                EmptyState("Vault is empty")
             } else {
                 items.forEach { item ->
                     SectionCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Description, contentDescription = null, tint = GuardianColors.Primary)
+                            Icon(Icons.Rounded.Description, contentDescription = null, tint = GuardianColors.Primary)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(item.displayName, fontWeight = FontWeight.SemiBold)
@@ -368,10 +353,10 @@ fun VaultScreen(repository: GuardianRepository) {
                                 pendingExport = item
                                 exportLauncher.launch(item.displayName)
                             }) {
-                                Icon(Icons.Filled.Share, contentDescription = "Export decrypted copy")
+                                Icon(Icons.Rounded.Share, contentDescription = "Export decrypted copy")
                             }
                             IconButton(onClick = { pendingDelete = item }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = GuardianColors.Danger)
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = GuardianColors.Danger)
                             }
                         }
                     }
@@ -384,7 +369,7 @@ fun VaultScreen(repository: GuardianRepository) {
     pendingDelete?.let { item ->
         ConfirmationDialog(
             title = "Delete vault file?",
-            message = "\"${item.displayName}\" will be permanently deleted from this device.",
+            message = "\"${item.displayName}\" will be deleted.",
             confirmText = "Delete",
             onConfirm = {
                 scope.launch {
@@ -424,7 +409,7 @@ private fun ChangePinCard(repository: GuardianRepository, onMessage: (String?) -
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             singleLine = true
         )
         Spacer(Modifier.height(8.dp))
@@ -435,7 +420,7 @@ private fun ChangePinCard(repository: GuardianRepository, onMessage: (String?) -
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             singleLine = true
         )
         Spacer(Modifier.height(12.dp))
@@ -470,7 +455,9 @@ fun MessagesScreen(
     myRole: String,
     onSend: (String) -> Unit,
     cloudConfigured: Boolean,
-    onSendVoice: (File, Int) -> Unit = { _, _ -> }
+    onSendVoice: (File, Int) -> Unit = { _, _ -> },
+    sendEnabled: Boolean = true,
+    disabledLabel: String? = null
 ) {
     val context = LocalContext.current
     var draft by remember { mutableStateOf("") }
@@ -502,7 +489,7 @@ fun MessagesScreen(
             activeRecorder?.stop()
         } catch (e: Exception) {
             // Too short / no audio captured.
-            if (send) recordingError = "Recording was too short. Hold on a moment and try again."
+            if (send) recordingError = "Recording too short"
             file?.delete()
             try { activeRecorder?.release() } catch (ignored: Exception) { }
             return
@@ -518,7 +505,7 @@ fun MessagesScreen(
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (!granted) recordingError = "Microphone permission is needed for voice messages."
+        if (!granted) recordingError = "Microphone permission needed"
     }
 
     LaunchedEffect(recorder) {
@@ -544,15 +531,10 @@ fun MessagesScreen(
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text(
-            if (cloudConfigured) {
-                "Messages and voice notes sync live through your Firebase project."
-            } else {
-                "Local mode: messages are stored on this device and queued until Firebase is configured."
-            },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall
-        )
+        if (!sendEnabled && disabledLabel != null) {
+            StatusPill(text = disabledLabel, color = GuardianColors.Warning, showDot = true)
+            Spacer(Modifier.height(12.dp))
+        }
         if (recordingError != null) {
             Spacer(Modifier.height(8.dp))
             Text(recordingError!!, color = GuardianColors.Danger, style = MaterialTheme.typography.bodySmall)
@@ -560,7 +542,7 @@ fun MessagesScreen(
         Spacer(Modifier.height(12.dp))
         if (messages.isEmpty()) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                EmptyState("No messages yet", "Send the first Guardian message or voice note below.")
+                EmptyState("No messages yet")
             }
         } else {
             LazyColumn(
@@ -634,7 +616,7 @@ fun MessagesScreen(
                                         modifier = Modifier.size(44.dp)
                                     ) {
                                         Icon(
-                                            if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                             contentDescription = if (isPlaying) "Pause voice message" else "Play voice message",
                                             tint = if (mine) Color.White else GuardianColors.Primary
                                         )
@@ -664,7 +646,7 @@ fun MessagesScreen(
         Spacer(Modifier.height(12.dp))
         if (recorder != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Mic, contentDescription = null, tint = GuardianColors.Danger)
+                Icon(Icons.Rounded.Mic, contentDescription = null, tint = GuardianColors.Danger)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "Recording… ${recordingSeconds}s / 60s",
@@ -678,7 +660,7 @@ fun MessagesScreen(
                     modifier = Modifier.size(52.dp)
                         .background(GuardianColors.Danger, RoundedCornerShape(14.dp))
                 ) {
-                    Icon(Icons.Filled.Stop, contentDescription = "Stop and send voice message", tint = Color.White)
+                    Icon(Icons.Rounded.Stop, contentDescription = "Stop and send voice message", tint = Color.White)
                 }
             }
         } else {
@@ -686,13 +668,15 @@ fun MessagesScreen(
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
+                    enabled = sendEnabled,
                     label = { Text("Message") },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     maxLines = 3
                 )
                 Spacer(Modifier.width(8.dp))
                 IconButton(
+                    enabled = sendEnabled,
                     onClick = {
                         val granted = androidx.core.content.ContextCompat.checkSelfPermission(
                             context, android.Manifest.permission.RECORD_AUDIO
@@ -728,10 +712,11 @@ fun MessagesScreen(
                     modifier = Modifier.size(52.dp)
                         .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp))
                 ) {
-                    Icon(Icons.Filled.Mic, contentDescription = "Record voice message", tint = GuardianColors.Primary)
+                    Icon(Icons.Rounded.Mic, contentDescription = "Record voice message", tint = GuardianColors.Primary)
                 }
                 Spacer(Modifier.width(8.dp))
                 IconButton(
+                    enabled = sendEnabled,
                     onClick = {
                         if (draft.isNotBlank()) {
                             onSend(draft.trim())
@@ -741,7 +726,7 @@ fun MessagesScreen(
                     modifier = Modifier.size(52.dp)
                         .background(GuardianColors.Primary, RoundedCornerShape(14.dp))
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message", tint = Color.White)
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send message", tint = Color.White)
                 }
             }
         }
@@ -774,7 +759,7 @@ fun ConnectionScreen(
                     showDot = true
                 )
                 StatusPill(
-                    text = if (cloudConfigured) "Cloud connected" else "Local mode",
+                    text = if (cloudConfigured) "Connected" else "Not connected",
                     color = if (cloudConfigured) GuardianColors.Primary else GuardianColors.Warning
                 )
                 if (pendingCount > 0) {
@@ -782,32 +767,24 @@ fun ConnectionScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Text("Internet: ${if (isOnline) "Available ($networkType)" else "Not available"}", fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
+            if (networkType.isNotBlank()) {
+                Text("Network: $networkType", fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+            }
             Text(
-                "Backend: ${if (cloudConfigured) "Firebase configured" else "Firebase not configured (local mode)"}",
+                "Last sync: ${Format.relativeTime(lastSyncMillis, System.currentTimeMillis())}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text(
-                "Last successful sync: ${Format.relativeTime(lastSyncMillis, System.currentTimeMillis())}",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                "Pending sync events: $pendingCount",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (!isOnline) {
-                Spacer(Modifier.height(8.dp))
+            if (pendingCount > 0) {
                 Text(
-                    "You are offline. Cached information is shown and clearly labelled; new events are queued.",
-                    color = GuardianColors.Warning
+                    "Pending: $pendingCount",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
         SectionCard {
             SettingToggleRow(
-                title = "Cloud synchronization",
-                subtitle = "Pause optional cloud sync. Local features keep working. This never switches off Wi-Fi or mobile data.",
+                title = "Sync",
                 checked = cloudSyncEnabled,
                 onCheckedChange = onToggleCloudSync
             )

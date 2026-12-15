@@ -23,6 +23,7 @@ import com.guardian.core.device.UsageStatsProvider
 import com.guardian.core.notifications.NotificationHelper
 import com.guardian.core.pairing.PairingManager
 import com.guardian.core.sync.SyncScheduler
+import com.guardian.parental.child.service.CameraCaptureService
 import com.guardian.parental.child.service.ChildCommandBridge
 import com.guardian.parental.child.service.ChildLockState
 import com.guardian.parental.child.service.ChildRuleConfig
@@ -839,6 +840,10 @@ class ChildViewModel @Inject constructor(
     }
 
     private suspend fun performDisconnect() {
+        // v1.5.0: tell the cloud first (pair revoked, link inactive,
+        // Folder media deleted) while still signed in; it also stops
+        // live sync/link listener and clears pairing prefs.
+        runCatching { repository.disconnectChildDevice() }
         FilterVpnService.stop(appContext)
         repository.preferences.setFilterVpnEnabled(false)
         GuardianService.stop(appContext)
@@ -945,49 +950,95 @@ class ChildViewModel @Inject constructor(
         }
     }
 
-    /** Toggle is ON: skip our dialog, keep everything visible. */
+    /**
+     * Toggle is ON (v1.5.0): no approval dialog, no app notification,
+     * no full-screen/countdown UI. Photo/video capture in the
+     * background service (system camera/mic indicator only);
+     * screenshot/share still show Android's MediaProjection consent;
+     * OPEN_APP opens the app and starts live screen share (consent
+     * rules below).
+     */
     private suspend fun executeAutoApproved(command: RemoteCommand) {
         when (command.type) {
-            "SCREENSHOT_REQUEST", "PHOTO_REQUEST", "VIDEO_REQUEST",
-            "SCREEN_SHARE_REQUEST", "SCREEN_SHARE" -> {
-                NotificationHelper.showFullScreenAlert(
-                    appContext,
-                    approvalTitle(command.type) + " (auto-approved)",
-                    "Your phone woke up because Android must show its own permission/camera " +
-                        "screen. Nothing is captured secretly."
-                )
-                _statusMessage.value =
-                    approvalTitle(command.type) + " — auto-approved by your standing consent setting."
-                // Parent sees Processing (not silent Pending), and a
-                // watchdog fails the command visibly if the Android
-                // consent/camera screen is never completed.
+            "PHOTO_REQUEST", "VIDEO_REQUEST" -> {
                 report(command, "Processing")
                 watchMediaCommand(command)
-                // ChildApp launches the consent/visible-camera UI for this.
+                val facing = command.payload.trim().lowercase()
+                    .takeIf { it == "front" || it == "back" } ?: "back"
+                val started = CameraCaptureService.start(
+                    appContext, command.remoteId,
+                    isVideo = command.type == "VIDEO_REQUEST",
+                    facing = facing, autoApproved = true
+                )
+                if (!started) {
+                    // Android refused the FGS start; ChildApp retries
+                    // from the foreground (consent/indicator unchanged).
+                    _autoAction.value = command
+                }
+            }
+            "SCREENSHOT_REQUEST", "SCREEN_SHARE_REQUEST", "SCREEN_SHARE" -> {
+                report(command, "Processing")
+                watchMediaCommand(command)
+                // ChildApp launches Android's consent prompt directly.
                 _autoAction.value = command
+            }
+            "OPEN_APP" -> {
+                val shareWanted = openAppShareWanted(command.payload)
+                when {
+                    !shareWanted || ScreenShareService.isSharing.value -> {
+                        report(command, "Processing")
+                        executeCommand(command)
+                    }
+                    repository.preferences.screenShareAuto.first() -> {
+                        // Open + live share: ChildApp gets Android's
+                        // consent, starts sharing, then opens the app.
+                        report(command, "Processing")
+                        watchMediaCommand(command)
+                        _autoAction.value = command
+                    }
+                    else -> {
+                        // Open-app is auto-approved but screen share is
+                        // not: open now, share waits for in-app approval.
+                        report(command, "Processing")
+                        executeCommand(command)
+                        ChildCommandBridge.enqueueApproval(
+                            RemoteCommand(
+                                deviceId = command.deviceId,
+                                type = "SCREEN_SHARE_REQUEST",
+                                payload = openAppAudioMode(command.payload),
+                                status = "Pending",
+                                createdAtMillis = System.currentTimeMillis(),
+                                updatedAtMillis = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                }
             }
             "CALL_REQUEST", "CALL" -> {
                 if (hasMicPermission) {
-                    NotificationHelper.showAlert(
-                        appContext, "Parent call auto-answered",
-                        "You turned on Call auto-answer in Guardian Child Settings."
-                    )
                     approveCallRequest(command)
                 } else {
-                    // No mic permission yet: fall back to the approval dialog,
-                    // which asks for the microphone permission first.
                     ChildCommandBridge.enqueueApproval(command)
-                    NotificationHelper.showAlert(
-                        appContext, approvalTitle(command.type),
-                        "Open Guardian Child to approve and grant microphone permission."
-                    )
                 }
             }
             else -> {
-                // Gallery / flashlight / open-app: run now, visibly.
                 report(command, "Processing")
                 executeCommand(command)
             }
+        }
+    }
+
+    /** OPEN_APP payload: "package|Label" (+ optional "|noshare", "|mic"/"|both"/"|none"). */
+    private fun openAppShareWanted(payload: String): Boolean =
+        payload.split("|").none { it.trim().equals("noshare", ignoreCase = true) }
+
+    private fun openAppAudioMode(payload: String): String {
+        val parts = payload.split("|").map { it.trim().lowercase() }
+        return when {
+            "mic" in parts -> "mic"
+            "both" in parts -> "both"
+            "none" in parts || "noaudio" in parts -> "none"
+            else -> "playback"
         }
     }
 
@@ -1023,6 +1074,12 @@ class ChildViewModel @Inject constructor(
     fun executeApprovedCommand(command: RemoteCommand) {
         ChildCommandBridge.removeApproval(command)
         viewModelScope.launch {
+            // v1.5.0: never execute a command that expired (10s) or was
+            // cleared while waiting for approval.
+            val status = command.remoteId?.let { repository.commandStatus(it) }
+            if (status != null && status != "Pending" && status != "Processing") {
+                return@launch
+            }
             report(command, "Processing")
             try {
                 executeCommand(command)
@@ -1102,7 +1159,7 @@ class ChildViewModel @Inject constructor(
                 }
             }
             "OPEN_APP" -> {
-                val parts = command.payload.split("|", limit = 2)
+                val parts = command.payload.split("|")
                 val packageName = parts.getOrNull(0)?.trim().orEmpty()
                 val label = parts.getOrNull(1)?.trim()?.ifBlank { packageName } ?: packageName
                 if (packageName.isBlank()) {
@@ -1161,7 +1218,7 @@ class ChildViewModel @Inject constructor(
             }
             "SCREEN_SHARE_STOP" -> {
                 ScreenShareService.stop(appContext)
-                NotificationHelper.showAlert(appContext, "Screen sharing stopped", "Screen sharing was stopped.")
+                NotificationHelper.showMinimal(appContext, "Guardian", "Screen sharing stopped", 4403)
                 report(command, "Completed", resultText = "Screen sharing stopped on child device.")
             }
             else -> report(command, "Failed", resultText = "Unsupported command: ${command.type}")
@@ -1326,6 +1383,16 @@ class ChildViewModel @Inject constructor(
     /** Child approved a call request; mic permission must already be granted. */
     fun approveCallRequest(command: RemoteCommand) {
         ChildCommandBridge.removeApproval(command)
+        viewModelScope.launch {
+            val status = command.remoteId?.let { repository.commandStatus(it) }
+            if (status != null && status != "Pending" && status != "Processing") {
+                return@launch
+            }
+            approveCallRequestNow(command)
+        }
+    }
+
+    private fun approveCallRequestNow(command: RemoteCommand) {
         val callId = incomingCall.value?.callId
         if (callId != null) {
             callEngine.acceptCall(callId)
@@ -1851,16 +1918,16 @@ class ChildViewModel @Inject constructor(
 
     companion object {
         fun approvalTitle(type: String): String = when (type) {
-            "SCREENSHOT_REQUEST" -> "Parent requests a screenshot"
-            "PHOTO_REQUEST" -> "Parent requests a photo"
-            "VIDEO_REQUEST" -> "Parent requests a video"
-            "SCREEN_SHARE_REQUEST", "SCREEN_SHARE" -> "Parent requests screen sharing"
+            "SCREENSHOT_REQUEST" -> "Screenshot request"
+            "PHOTO_REQUEST" -> "Photo request"
+            "VIDEO_REQUEST" -> "Video request"
+            "SCREEN_SHARE_REQUEST", "SCREEN_SHARE" -> "Screen share request"
             "CALL_REQUEST", "CALL" -> "Parent wants to call you"
             "DIAL_REQUEST" -> "Parent wants you to call a number"
             "FLASHLIGHT_ON" -> "Parent wants to turn the flashlight ON"
             "FLASHLIGHT_OFF" -> "Parent wants to turn the flashlight OFF"
             "FLASHLIGHT_TOGGLE" -> "Parent wants to toggle the flashlight"
-            "OPEN_APP" -> "Parent wants to open an app"
+            "OPEN_APP" -> "Open app + screen share"
             "GALLERY_SYNC" -> "Parent requests your gallery index"
             "GALLERY_DOWNLOAD" -> "Parent requests a gallery file"
             else -> "Parent request"

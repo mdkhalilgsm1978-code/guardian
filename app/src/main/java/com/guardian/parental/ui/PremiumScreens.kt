@@ -1,10 +1,7 @@
 package com.guardian.parental.ui
 
-import android.Manifest
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,36 +22,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccessTime
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Bedtime
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.CardGiftcard
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DoneAll
-import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.FilterAlt
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Router
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.VpnLock
-import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Router
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.VpnLock
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -106,11 +100,9 @@ import com.guardian.core.designsystem.EmptyState
 import com.guardian.core.designsystem.GuardianColors
 import com.guardian.core.designsystem.GuardianStrings
 import com.guardian.core.designsystem.LocationCard
-import com.guardian.core.designsystem.PermissionStatusCard
 import com.guardian.core.designsystem.PremiumButton
 import com.guardian.core.designsystem.SecondaryButton
 import com.guardian.core.designsystem.SectionCard
-import com.guardian.core.designsystem.SettingToggleRow
 import com.guardian.core.logic.Format
 import com.guardian.parental.viewmodel.ParentViewModel
 import java.text.SimpleDateFormat
@@ -124,7 +116,7 @@ import java.util.Locale
  * signatures owned by parallel workstreams.
  */
 
-internal val GuardianBlue = Color(0xFF2F7CF6)
+internal val GuardianBlue = GuardianColors.Primary
 
 /** Localized label: GuardianStrings first, honest EN/BN fallback if untranslated. */
 internal fun tr(lang: String, key: String, en: String, bn: String): String {
@@ -182,13 +174,13 @@ internal fun isImportantAlert(alert: SafetyAlert): Boolean =
     alert.type == "SOS" || alert.type == "SAFETY"
 
 internal fun alertIcon(type: String): ImageVector = when (type) {
-    "SOS" -> Icons.Outlined.WarningAmber
-    "BATTERY" -> Icons.Outlined.ErrorOutline
-    "LOCATION" -> Icons.Outlined.LocationOn
-    "SCREEN_TIME" -> Icons.Outlined.AccessTime
-    "SYNC" -> Icons.Outlined.Sync
-    "SAFETY" -> Icons.Outlined.Shield
-    else -> Icons.Outlined.Notifications
+    "SOS" -> Icons.Rounded.WarningAmber
+    "BATTERY" -> Icons.Rounded.ErrorOutline
+    "LOCATION" -> Icons.Rounded.LocationOn
+    "SCREEN_TIME" -> Icons.Rounded.AccessTime
+    "SYNC" -> Icons.Rounded.Sync
+    "SAFETY" -> Icons.Rounded.Shield
+    else -> Icons.Rounded.Notifications
 }
 
 internal fun alertColor(type: String): Color = when (type) {
@@ -269,7 +261,7 @@ internal fun GQuickCard(
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(
-                Modifier.size(40.dp).background(color.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
+                Modifier.size(40.dp).background(color.copy(alpha = 0.16f), RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) { Icon(icon, contentDescription = title, tint = color, modifier = Modifier.size(22.dp)) }
             Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium,
@@ -388,6 +380,81 @@ internal fun StatusMessageCard(viewModel: ParentViewModel) {
     }
 }
 
+/**
+ * Disconnected / offline empty state for remote screens. Returns true
+ * only when a connected child device is online — command buttons use
+ * that to stay disabled until then.
+ */
+@Composable
+internal fun DeviceGateCard(
+    viewModel: ParentViewModel,
+    onPair: (() -> Unit)? = null
+): Boolean {
+    val connected by viewModel.hasConnectedDevice.collectAsStateWithLifecycle()
+    val online by viewModel.childOnline.collectAsStateWithLifecycle()
+    if (connected && online) return true
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                if (connected) Icons.Rounded.WifiOff else Icons.Rounded.Devices,
+                contentDescription = null,
+                tint = GuardianColors.Warning,
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                if (connected) "Device offline" else "No device connected",
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            GPill(
+                if (connected) "OFFLINE" else "NOT CONNECTED",
+                GuardianColors.Warning
+            )
+        }
+        if (!connected && onPair != null) {
+            Spacer(Modifier.height(12.dp))
+            PremiumButton(
+                text = "Pair a device",
+                onClick = onPair,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+    return false
+}
+
+/** Front / Back camera choice for photo and video requests. */
+@Composable
+internal fun CameraChoiceDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onChoose: (String) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PremiumButton(
+                    text = "Back camera",
+                    onClick = { onChoose("back") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                SecondaryButton(
+                    text = "Front camera",
+                    onClick = { onChoose("front") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
 internal fun parseRange(range: String): Pair<String, String> {
     val parts = range.split("-")
     val start = parts.getOrNull(0)?.trim()?.takeIf { it.matches(Regex("\\d{2}:\\d{2}")) } ?: "21:00"
@@ -413,8 +480,6 @@ internal fun TimeRangeDialog(
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Choose the hours this applies on the child device.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SecondaryButton(text = "From $start", onClick = { pickingStart = true },
                         modifier = Modifier.weight(1f))
@@ -467,7 +532,9 @@ fun InternetControlScreen(viewModel: ParentViewModel, onBack: () -> Unit, naviga
     val commands by viewModel.commands.collectAsStateWithLifecycle()
     val devices by viewModel.devices.collectAsStateWithLifecycle()
     val activeId by viewModel.activeDeviceId.collectAsStateWithLifecycle()
-    val paused = rules.ruleValue("internet_pause") == "on"
+    val connected by viewModel.hasConnectedDevice.collectAsStateWithLifecycle()
+    val online by viewModel.childOnline.collectAsStateWithLifecycle()
+    val paused = connected && rules.ruleValue("internet_pause") == "on"
     val lastCommand = commands.firstOrNull { it.type == "INTERNET_PAUSE" }
     val device = devices.filter { it.paired && !it.revoked }
         .firstOrNull { it.deviceId == activeId } ?: devices.firstOrNull { it.paired && !it.revoked }
@@ -479,6 +546,7 @@ fun InternetControlScreen(viewModel: ParentViewModel, onBack: () -> Unit, naviga
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             StatusMessageCard(viewModel)
+            DeviceGateCard(viewModel)
             SectionCard {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -486,31 +554,35 @@ fun InternetControlScreen(viewModel: ParentViewModel, onBack: () -> Unit, naviga
                 ) {
                     Box(
                         Modifier.size(84.dp).background(
-                            (if (paused) GuardianColors.Warning else GuardianColors.Success)
+                            (if (!connected) MaterialTheme.colorScheme.onSurfaceVariant
+                            else if (paused) GuardianColors.Warning else GuardianColors.Success)
                                 .copy(alpha = 0.15f), CircleShape
                         ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            if (paused) Icons.Outlined.WifiOff else Icons.Outlined.Wifi,
+                            if (paused || !connected) Icons.Rounded.WifiOff else Icons.Rounded.Wifi,
                             contentDescription = null,
-                            tint = if (paused) GuardianColors.Warning else GuardianColors.Success,
+                            tint = if (!connected) MaterialTheme.colorScheme.onSurfaceVariant
+                            else if (paused) GuardianColors.Warning else GuardianColors.Success,
                             modifier = Modifier.size(42.dp)
                         )
                     }
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        if (paused) "Internet paused" else "Internet is on",
+                        if (!connected) "Unknown"
+                        else if (paused) "Internet paused" else "Internet on",
                         style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold
                     )
                     Text(
-                        device?.let { "On ${it.deviceName}" } ?: "No child device paired yet",
+                        device?.deviceName ?: "No device connected",
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(10.dp))
                     GPill(
-                        if (paused) "PAUSED" else "ACTIVE",
-                        if (paused) GuardianColors.Warning else GuardianColors.Success
+                        if (!connected) "UNKNOWN" else if (paused) "PAUSED" else "ACTIVE",
+                        if (!connected) MaterialTheme.colorScheme.onSurfaceVariant
+                        else if (paused) GuardianColors.Warning else GuardianColors.Success
                     )
                     if (lastCommand != null) {
                         Spacer(Modifier.height(12.dp))
@@ -531,40 +603,29 @@ fun InternetControlScreen(viewModel: ParentViewModel, onBack: () -> Unit, naviga
                     text = "Resume internet",
                     onClick = { confirmPause = false },
                     modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Outlined.Wifi
+                    enabled = online,
+                    icon = Icons.Rounded.Wifi
                 )
             } else {
                 PremiumButton(
                     text = "Pause internet",
                     onClick = { confirmPause = true },
                     modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Outlined.WifiOff
-                )
-            }
-            SectionCard {
-                Text("How this works", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Pausing saves the internet_pause rule and sends a visible command to the " +
-                        "child device. Enforcement happens on the child device (it is never " +
-                        "hidden there) and the status above only changes once the rule is " +
-                        "saved; the command pill shows whether the child device has " +
-                        "confirmed yet. If the child device is offline, the pause applies " +
-                        "when it next syncs.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    enabled = online,
+                    icon = Icons.Rounded.WifiOff
                 )
             }
             GQuickCard(
                 title = "Website filter",
-                subtitle = "Block categories and specific websites",
-                icon = Icons.Outlined.FilterAlt,
+                subtitle = "Categories and websites",
+                icon = Icons.Rounded.FilterAlt,
                 color = GuardianColors.Accent,
                 modifier = Modifier.fillMaxWidth()
             ) { navigate(Routes.FILTER) }
             GQuickCard(
                 title = "Remote commands",
-                subtitle = "See every request and its real status",
-                icon = Icons.Outlined.Router,
+                subtitle = "History",
+                icon = Icons.Rounded.Router,
                 color = GuardianBlue,
                 modifier = Modifier.fillMaxWidth()
             ) { navigate(Routes.COMMANDS) }
@@ -574,12 +635,7 @@ fun InternetControlScreen(viewModel: ParentViewModel, onBack: () -> Unit, naviga
     confirmPause?.let { pause ->
         ConfirmationDialog(
             title = if (pause) "Pause internet?" else "Resume internet?",
-            message = if (pause) {
-                "Internet access will be paused on ${device?.deviceName ?: "the child device"}. " +
-                    "The pause is visible on the child device and you can resume anytime."
-            } else {
-                "Internet access will be turned back on for ${device?.deviceName ?: "the child device"}."
-            },
+            message = if (pause) "Pause internet?" else "Resume internet?",
             confirmText = if (pause) "Pause" else "Resume",
             onConfirm = {
                 viewModel.setInternetPause(pause)
@@ -625,7 +681,7 @@ fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.BarChart, contentDescription = null, tint = GuardianBlue)
+            Icon(Icons.Rounded.BarChart, contentDescription = null, tint = GuardianBlue)
             Spacer(Modifier.width(8.dp))
             Text(
                 tr(lang, "nav_reports", "Reports", "রিপোর্ট"),
@@ -637,14 +693,6 @@ fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
             listOf("Daily", "Weekly", "Monthly").forEachIndexed { index, label ->
                 Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) })
             }
-        }
-        if (tab == 2) {
-            Text(
-                "Monthly totals use the usage history available on this device " +
-                    "(currently the last 7 days). Nothing is estimated.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
         }
         SectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -658,13 +706,11 @@ fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        if (periodUsage.isEmpty()) "Unavailable" else Format.durationMinutes(totalMinutes),
+                        if (periodUsage.isEmpty()) "Unknown" else Format.durationMinutes(totalMinutes),
                         style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "Daily limit ${Format.durationMinutes(dailyLimit.toLong())}" +
-                            if (viewModel.hasUsageAccess) " • real UsageStats data"
-                            else " • grant usage access for real data",
+                        "Daily limit ${Format.durationMinutes(dailyLimit.toLong())}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -691,13 +737,7 @@ fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
         SectionCard {
             if (byApp.isEmpty()) {
                 Text(
-                    if (syncedApps.isEmpty()) {
-                        "No app usage synced yet. Usage appears here once the child device " +
-                            "shares it or usage access is granted on this phone."
-                    } else {
-                        "${syncedApps.size} apps are synced from the child device, but no " +
-                            "usage time has been recorded for this period yet."
-                    },
+                    "No usage yet",
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
@@ -710,9 +750,9 @@ fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
         GSectionHeader("Weekly report")
         SectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.EmojiEvents, contentDescription = null, tint = GuardianColors.Warning)
+                Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = GuardianColors.Warning)
                 Spacer(Modifier.width(10.dp))
-                Text("This week at a glance", fontWeight = FontWeight.Bold,
+                Text("This week", fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.height(10.dp))
@@ -720,7 +760,7 @@ fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
             ReportRow("Daily average", Format.durationMinutes(report.averageDailyMinutes))
             ReportRow("Most used", report.mostUsedApp?.let {
                 "$it (${Format.durationMinutes(report.mostUsedMinutes)})"
-            } ?: "Unavailable")
+            } ?: "Unknown")
             ReportRow("Days over limit", "${report.daysOverLimit}")
             ReportRow("Alerts this week", "${report.alertCount} (${report.importantAlertCount} important)")
             ReportRow(
@@ -745,7 +785,7 @@ fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Outlined.Share
+                    icon = Icons.Rounded.Share
                 )
                 SecondaryButton(
                     text = "Message child",
@@ -758,7 +798,7 @@ fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
         GSectionHeader("Activity history", "Commands") { navigate(Routes.COMMANDS) }
         SectionCard {
             if (commands.isEmpty() && alerts.isEmpty()) {
-                Text("No activity yet. Commands and alerts will appear here.",
+                Text("No activity",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 commands.take(5).forEach { command ->
@@ -839,18 +879,12 @@ fun NotificationsCenterScreen(viewModel: ParentViewModel, navigate: (String) -> 
             )
             if (alerts.isNotEmpty()) {
                 TextButton(onClick = { viewModel.clearAllAlerts() }) {
-                    Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Clear all")
                 }
             }
         }
-        Text(
-            "Guardian alerts only: SOS, battery, location, screen time, sync and safety. " +
-                "Guardian never intercepts notifications from other apps.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall
-        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("All", "Important", "Unread").forEachIndexed { index, label ->
                 FilterChip(
@@ -875,7 +909,7 @@ fun NotificationsCenterScreen(viewModel: ParentViewModel, navigate: (String) -> 
                     2 -> "All caught up"
                     else -> "No notifications"
                 },
-                "Safety alerts from Guardian will appear here."
+                ""
             )
         } else {
             visible.forEach { alert ->
@@ -883,7 +917,7 @@ fun NotificationsCenterScreen(viewModel: ParentViewModel, navigate: (String) -> 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier.size(44.dp).background(
-                                alertColor(alert.type).copy(alpha = 0.15f), RoundedCornerShape(13.dp)
+                                alertColor(alert.type).copy(alpha = 0.15f), RoundedCornerShape(14.dp)
                             ),
                             contentAlignment = Alignment.Center
                         ) {
@@ -910,7 +944,7 @@ fun NotificationsCenterScreen(viewModel: ParentViewModel, navigate: (String) -> 
                             }
                             IconButton(onClick = { viewModel.deleteAlert(alert.id) }) {
                                 Icon(
-                                    Icons.Outlined.Delete,
+                                    Icons.Rounded.Delete,
                                     contentDescription = "Delete notification",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
@@ -930,85 +964,56 @@ fun NotificationsCenterScreen(viewModel: ParentViewModel, navigate: (String) -> 
 @Composable
 fun LocationSafetyScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
-    val sharing by viewModel.locationSharingEnabled.collectAsStateWithLifecycle()
+    val connected by viewModel.hasConnectedDevice.collectAsStateWithLifecycle()
+    val online by viewModel.childOnline.collectAsStateWithLifecycle()
     val latest by viewModel.latestLocation.collectAsStateWithLifecycle()
     val history by viewModel.recentLocations.collectAsStateWithLifecycle()
     val retention by viewModel.locationRetentionDays.collectAsStateWithLifecycle()
     val rules by viewModel.safetyRules.collectAsStateWithLifecycle()
     val zones = parseSafeZones(rules.ruleValue("geofence_zones"))
-    var permissionGranted by remember { mutableStateOf(viewModel.hasLocationPermission) }
     var showAddZone by remember { mutableStateOf(false) }
     var zoneToRemove by remember { mutableStateOf<SafeZone?>(null) }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        permissionGranted = result.values.any { it }
-        if (permissionGranted) viewModel.refreshLocation()
-    }
 
     ScreenScaffold(title = "Location & safe zones", onBack = onBack) {
         Column(
             Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                "Consent-based location sharing. The child device controls its own sharing " +
-                    "toggle and Android permission; Guardian never bypasses them.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             StatusMessageCard(viewModel)
+            DeviceGateCard(viewModel)
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Location status", fontWeight = FontWeight.Bold)
+                        Text("Location", fontWeight = FontWeight.Bold)
                         Text(
                             when {
-                                latest == null -> "No location received yet"
-                                else -> "Last update ${Format.relativeTime(latest!!.recordedAtMillis, System.currentTimeMillis())}"
+                                !connected -> "No device connected"
+                                latest == null -> "No location yet"
+                                else -> Format.relativeTime(latest!!.recordedAtMillis, System.currentTimeMillis())
                             },
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     GPill(
-                        if (sharing) "SHARING ON" else "SHARING OFF",
-                        if (sharing) GuardianColors.Success else GuardianColors.Warning
+                        if (!connected) "UNKNOWN" else if (online) "ONLINE" else "OFFLINE",
+                        if (!connected) MaterialTheme.colorScheme.onSurfaceVariant
+                        else if (online) GuardianColors.Success else GuardianColors.Warning
                     )
                 }
-            }
-            PermissionStatusCard(
-                title = "Location permission",
-                description = "Needed before any location can be shared from this phone.",
-                granted = permissionGranted,
-                onRequest = {
-                    permissionLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        )
-                    )
-                }
-            )
-            SectionCard {
-                SettingToggleRow(
-                    title = "Share this phone's location",
-                    subtitle = "When off, location is unavailable and nothing is shared.",
-                    checked = sharing,
-                    onCheckedChange = { viewModel.setLocationSharing(it) }
-                )
             }
             LocationCard(
-                sharingEnabled = sharing,
+                sharingEnabled = connected && latest != null,
                 latitude = latest?.latitude,
                 longitude = latest?.longitude,
                 updatedAtMillis = latest?.recordedAtMillis ?: 0L
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PremiumButton(
-                    text = "Update location",
-                    onClick = { viewModel.refreshLocation() },
+                    text = "Update",
+                    onClick = { viewModel.sendCommand("REQUEST_LOCATION", "location") },
                     modifier = Modifier.weight(1f),
-                    icon = Icons.Outlined.LocationOn
+                    enabled = online,
+                    icon = Icons.Rounded.LocationOn
                 )
                 SecondaryButton(
                     text = "Open in Maps",
@@ -1019,20 +1024,11 @@ fun LocationSafetyScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     enabled = latest != null
                 )
             }
-            SecondaryButton(
-                text = "Request child location update",
-                onClick = { viewModel.sendCommand("REQUEST_LOCATION", "Parent requested a location update") },
-                modifier = Modifier.fillMaxWidth()
-            )
 
             GSectionHeader("Safe zones", "Add zone") { showAddZone = true }
             if (zones.isEmpty()) {
                 SectionCard {
-                    Text(
-                        "No safe zones yet. Add Home or School to get arrival and " +
-                            "departure alerts when the child device syncs its location.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text("No safe zones", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 zones.forEach { zone ->
@@ -1040,11 +1036,11 @@ fun LocationSafetyScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 Modifier.size(44.dp).background(
-                                    GuardianBlue.copy(alpha = 0.15f), RoundedCornerShape(13.dp)
+                                    GuardianBlue.copy(alpha = 0.15f), RoundedCornerShape(14.dp)
                                 ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Outlined.Place, contentDescription = null,
+                                Icon(Icons.Rounded.Place, contentDescription = null,
                                     tint = GuardianBlue, modifier = Modifier.size(22.dp))
                             }
                             Spacer(Modifier.width(12.dp))
@@ -1060,10 +1056,10 @@ fun LocationSafetyScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                             IconButton(onClick = {
                                 openMaps(context, zone.latitude, zone.longitude, zone.name)
                             }) {
-                                Icon(Icons.Outlined.Map, contentDescription = "Open ${zone.name} in Maps")
+                                Icon(Icons.Rounded.Map, contentDescription = "Open ${zone.name} in Maps")
                             }
                             IconButton(onClick = { zoneToRemove = zone }) {
-                                Icon(Icons.Outlined.Delete, contentDescription = "Remove ${zone.name}",
+                                Icon(Icons.Rounded.Delete, contentDescription = "Remove ${zone.name}",
                                     tint = GuardianColors.Danger)
                             }
                         }
@@ -1071,7 +1067,8 @@ fun LocationSafetyScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Arrival alert", Modifier.weight(1f))
                             Switch(
-                                checked = zone.arrivalAlert,
+                                checked = connected && zone.arrivalAlert,
+                                enabled = connected,
                                 onCheckedChange = {
                                     viewModel.addSafeZone(zone.name, zone.latitude, zone.longitude,
                                         zone.radiusMeters, it, zone.departureAlert)
@@ -1081,7 +1078,8 @@ fun LocationSafetyScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Departure alert", Modifier.weight(1f))
                             Switch(
-                                checked = zone.departureAlert,
+                                checked = connected && zone.departureAlert,
+                                enabled = connected,
                                 onCheckedChange = {
                                     viewModel.addSafeZone(zone.name, zone.latitude, zone.longitude,
                                         zone.radiusMeters, zone.arrivalAlert, it)
@@ -1100,16 +1098,11 @@ fun LocationSafetyScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     valueRange = 1f..90f,
                     steps = 88
                 )
-                Text(
-                    "Older location records are deleted automatically.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
             }
 
             GSectionHeader("Location history")
             if (history.isEmpty()) {
-                Text("No locations recorded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("No locations", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 val byDay = history.groupBy {
                     SimpleDateFormat("EEEE, d MMM yyyy", Locale.getDefault()).format(Date(it.recordedAtMillis))
@@ -1141,7 +1134,7 @@ fun LocationSafetyScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     zoneToRemove?.let { zone ->
         ConfirmationDialog(
             title = "Remove safe zone?",
-            message = "\"${zone.name}\" will be removed and its alerts will stop.",
+            message = "Remove \"${zone.name}\"?",
             confirmText = "Remove",
             onConfirm = {
                 viewModel.removeSafeZone(zone.name)
@@ -1156,7 +1149,7 @@ fun LocationSafetyScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 private fun LocationHistoryRow(record: LocationRecord, onOpenMaps: () -> Unit) {
     SectionCard(onClick = onOpenMaps) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = GuardianBlue)
+            Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = GuardianBlue)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1171,7 +1164,7 @@ private fun LocationHistoryRow(record: LocationRecord, onOpenMaps: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall
                 )
             }
-            Icon(Icons.Outlined.Map, contentDescription = "Open in Maps",
+            Icon(Icons.Rounded.Map, contentDescription = "Open in Maps",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -1206,7 +1199,7 @@ private fun AddSafeZoneDialog(
                 )
                 if (latest != null) {
                     SecondaryButton(
-                        text = "Use last known location",
+                        text = "Use last location",
                         onClick = {
                             latText = latest.latitude.toString()
                             lngText = latest.longitude.toString()
@@ -1214,12 +1207,8 @@ private fun AddSafeZoneDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
-                    Text(
-                        "No location received yet — enter coordinates manually, or update " +
-                            "location first and come back.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    Text("No location yet", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -1271,6 +1260,7 @@ private fun AddSafeZoneDialog(
 
 @Composable
 fun RewardsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
+    val connected by viewModel.hasConnectedDevice.collectAsStateWithLifecycle()
     val rules by viewModel.safetyRules.collectAsStateWithLifecycle()
     val points = rules.ruleValue("reward_points").toIntOrNull() ?: 0
     val redeemMinutes = rules.ruleValue("reward_redeem").toIntOrNull() ?: 0
@@ -1284,6 +1274,7 @@ fun RewardsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             StatusMessageCard(viewModel)
+            DeviceGateCard(viewModel)
             SectionCard {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1295,11 +1286,11 @@ fun RewardsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Outlined.EmojiEvents, contentDescription = null,
+                        Icon(Icons.Rounded.EmojiEvents, contentDescription = null,
                             tint = GuardianColors.Warning, modifier = Modifier.size(42.dp))
                     }
                     Spacer(Modifier.height(12.dp))
-                    Text("$points", style = MaterialTheme.typography.displayMedium,
+                    Text(if (connected) "$points" else "—", style = MaterialTheme.typography.displayMedium,
                         fontWeight = FontWeight.Bold)
                     Text("reward points", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (extraMinutes > 0) {
@@ -1312,14 +1303,13 @@ fun RewardsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             if (redeemMinutes > 0) {
                 SectionCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.CardGiftcard, contentDescription = null,
+                        Icon(Icons.Rounded.CardGiftcard, contentDescription = null,
                             tint = GuardianColors.Accent)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Redeem request waiting", fontWeight = FontWeight.Bold)
+                            Text("Redeem request", fontWeight = FontWeight.Bold)
                             Text(
-                                "Your child asked to redeem points for " +
-                                    "$redeemMinutes extra minutes.",
+                                "+$redeemMinutes minutes",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -1331,12 +1321,14 @@ fun RewardsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                             text = "Approve +$redeemMinutes min",
                             onClick = { confirmApprove = true },
                             modifier = Modifier.weight(1f),
-                            icon = Icons.Outlined.CheckCircle
+                            enabled = connected,
+                            icon = Icons.Rounded.CheckCircle
                         )
                         SecondaryButton(
                             text = "Decline",
                             onClick = { viewModel.rejectRedeem() },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            enabled = connected
                         )
                     }
                 }
@@ -1344,25 +1336,20 @@ fun RewardsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
             GSectionHeader("Award points")
             SectionCard {
-                Text(
-                    "Award points for homework, chores, reading or keeping to screen-time " +
-                        "limits. Points sync to the child device and can be redeemed for " +
-                        "extra minutes with your approval.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PremiumButton(
                         text = "+10 points",
                         onClick = { viewModel.awardPoints(10) },
                         modifier = Modifier.weight(1f),
-                        icon = Icons.Outlined.Star
+                        enabled = connected,
+                        icon = Icons.Rounded.Star
                     )
                     PremiumButton(
                         text = "+20 points",
                         onClick = { viewModel.awardPoints(20) },
                         modifier = Modifier.weight(1f),
-                        icon = Icons.Outlined.Star
+                        enabled = connected,
+                        icon = Icons.Rounded.Star
                     )
                 }
                 Spacer(Modifier.height(10.dp))
@@ -1370,16 +1357,6 @@ fun RewardsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     text = "Custom amount",
                     onClick = { showCustom = true },
                     modifier = Modifier.fillMaxWidth()
-                )
-            }
-            SectionCard {
-                Text("How redeeming works", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "When your child requests extra time, the request appears here as " +
-                        "Pending. Approving adds those minutes to today's limit; declining " +
-                        "clears the request. Nothing is granted automatically.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -1412,7 +1389,7 @@ fun RewardsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     if (confirmApprove) {
         ConfirmationDialog(
             title = "Approve redeem?",
-            message = "$redeemMinutes extra minutes will be added to today's screen-time limit.",
+            message = "+$redeemMinutes minutes?",
             confirmText = "Approve",
             onConfirm = {
                 viewModel.approveRedeem()
@@ -1441,7 +1418,8 @@ fun WebsiteFilterScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
         .lines().map { it.trim() }.filter { it.isNotBlank() }
     var newDomain by remember { mutableStateOf("") }
     var domainError by remember { mutableStateOf<String?>(null) }
-    val configured = selected.isNotEmpty() || domains.isNotEmpty()
+    val connected by viewModel.hasConnectedDevice.collectAsStateWithLifecycle()
+    val configured = connected && (selected.isNotEmpty() || domains.isNotEmpty())
 
     ScreenScaffold(title = "Website filter", onBack = onBack) {
         Column(
@@ -1449,45 +1427,33 @@ fun WebsiteFilterScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             StatusMessageCard(viewModel)
+            DeviceGateCard(viewModel)
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.size(52.dp).background(
-                            GuardianColors.Accent.copy(alpha = 0.15f), RoundedCornerShape(15.dp)
+                            GuardianColors.Accent.copy(alpha = 0.15f), RoundedCornerShape(14.dp)
                         ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Outlined.VpnLock, contentDescription = null,
+                        Icon(Icons.Rounded.VpnLock, contentDescription = null,
                             tint = GuardianColors.Accent, modifier = Modifier.size(28.dp))
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Filter status", fontWeight = FontWeight.Bold)
                         Text(
-                            if (configured) {
-                                "${selected.size} categories • ${domains.size} blocked sites saved"
-                            } else {
-                                "No filter configured yet"
-                            },
+                            if (!connected) "Unknown"
+                            else "${selected.size} categories • ${domains.size} sites",
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     GPill(
-                        if (configured) "CONFIGURED" else "NOT SET UP",
-                        if (configured) GuardianColors.Success else GuardianColors.Warning
+                        if (!connected) "UNKNOWN" else if (configured) "ON" else "OFF",
+                        if (!connected) MaterialTheme.colorScheme.onSurfaceVariant
+                        else if (configured) GuardianColors.Success else GuardianColors.Warning
                     )
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Honest status: these rules are saved and synced, but filtering only " +
-                        "runs on the child device after the child approves Guardian's " +
-                        "filter (VPN) consent there. Android always shows that consent " +
-                        "dialog and a persistent VPN indicator — filtering is never silent. " +
-                        "Category lists are small built-in samples, not a commercial " +
-                        "blocklist — add exact websites below for anything specific.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
             }
 
             GSectionHeader("Block categories")
@@ -1497,13 +1463,14 @@ fun WebsiteFilterScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Outlined.Public, contentDescription = null,
+                        Icon(Icons.Rounded.Public, contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(label, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                         Switch(
-                            checked = key in selected,
+                            checked = connected && key in selected,
+                            enabled = connected,
                             onCheckedChange = { on ->
                                 val updated = if (on) selected + key else selected - key
                                 viewModel.setFilter(updated.toList(), domains)
@@ -1516,7 +1483,7 @@ fun WebsiteFilterScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             GSectionHeader("Blocked websites")
             SectionCard {
                 if (domains.isEmpty()) {
-                    Text("No specific websites blocked yet.",
+                    Text("No blocked websites",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(10.dp))
                 } else {
@@ -1525,14 +1492,14 @@ fun WebsiteFilterScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                             Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Outlined.Block, contentDescription = null,
+                            Icon(Icons.Rounded.Block, contentDescription = null,
                                 tint = GuardianColors.Danger, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(10.dp))
                             Text(domain, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                             IconButton(onClick = {
                                 viewModel.setFilter(selected.toList(), domains - domain)
                             }) {
-                                Icon(Icons.Outlined.Delete,
+                                Icon(Icons.Rounded.Delete,
                                     contentDescription = "Unblock $domain",
                                     tint = GuardianColors.Danger)
                             }
@@ -1544,7 +1511,7 @@ fun WebsiteFilterScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     value = newDomain,
                     onValueChange = { newDomain = it; domainError = null },
                     label = { Text("Website (e.g. example.com)") },
-                    leadingIcon = { Icon(Icons.Outlined.Language, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Rounded.Language, contentDescription = null) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
@@ -1571,19 +1538,8 @@ fun WebsiteFilterScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Outlined.Add
+                    icon = Icons.Rounded.Add
                 )
-            }
-            SectionCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.History, contentDescription = null, tint = GuardianBlue)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        "Changes apply on the child device at its next sync. Browsing " +
-                            "history is not collected or shown here.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
             Spacer(Modifier.height(8.dp))
         }

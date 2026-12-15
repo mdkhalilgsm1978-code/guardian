@@ -399,6 +399,19 @@ class GuardianPreferences(private val context: Context) {
         prefs[Keys.HIDDEN_DEVICE_IDS] = (current + ids.map { it.trim() }
             .filter { it.isNotEmpty() }).distinct().joinToString(",")
     }
+    /**
+     * v1.5.0: a device that pairs (again) must become visible again.
+     * Without this, a phone that was unlinked/removed (or auto-hidden
+     * as a legacy duplicate) stayed in the hidden set forever: the
+     * child showed Connected after re-pairing but the parent device
+     * list and both cloud listeners skipped its deviceId permanently.
+     */
+    suspend fun removeHiddenDeviceIds(ids: Set<String>) = edit { prefs ->
+        val current = prefs[Keys.HIDDEN_DEVICE_IDS]?.split(',')
+            ?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+        prefs[Keys.HIDDEN_DEVICE_IDS] = (current - ids.map { it.trim() }
+            .filter { it.isNotEmpty() }.toSet()).joinToString(",")
+    }
     suspend fun addReadAlertIds(ids: Collection<String>) = edit { prefs ->
         val current = prefs[Keys.READ_ALERT_IDS]?.split(',')
             ?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
@@ -433,6 +446,13 @@ class GuardianPreferences(private val context: Context) {
     suspend fun setHiddenFolderIds(value: Set<String>) = edit {
         it[Keys.HIDDEN_FOLDER_IDS] = value.map { id -> id.trim() }
             .filter { id -> id.isNotEmpty() }.distinct().joinToString(",")
+    }
+    /** Merges ids into the hidden Folder set (disconnect media purge). */
+    suspend fun addHiddenFolderIds(ids: Collection<String>) = edit { prefs ->
+        val current = prefs[Keys.HIDDEN_FOLDER_IDS]?.split(',')
+            ?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+        prefs[Keys.HIDDEN_FOLDER_IDS] = (current + ids.map { it.trim() }
+            .filter { it.isNotEmpty() }).distinct().takeLast(1000).joinToString(",")
     }
 
     /**

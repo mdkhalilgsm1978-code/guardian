@@ -17,10 +17,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -93,7 +93,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
         GuardianLogo(sizeDp = 88)
         Spacer(Modifier.height(16.dp))
         Icon(
-            Icons.Filled.Lock, contentDescription = null,
+            Icons.Rounded.Lock, contentDescription = null,
             tint = GuardianColors.Primary, modifier = Modifier.size(28.dp)
         )
         Spacer(Modifier.height(8.dp))
@@ -103,11 +103,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
             fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.height(6.dp))
-        Text(
-            "Enter your app-lock PIN to continue. Child mode on the " +
-                "child's phone is not affected by this lock.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text("Enter PIN", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(20.dp))
         if (!forgotMode) {
             OutlinedTextField(
@@ -128,13 +124,13 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
                             pin = ""
                             onUnlocked()
                         } else {
-                            message = "That PIN is not correct."
+                            message = "Wrong PIN"
                             pin = ""
                         }
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Filled.Lock
+                icon = Icons.Rounded.Lock
             )
             if (biometricAvailable) {
                 Spacer(Modifier.height(8.dp))
@@ -149,10 +145,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
                 Text("Forgot PIN?")
             }
         } else {
-            Text(
-                "Enter your Guardian account password, then choose a new PIN.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text("Account password + new PIN", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = password,
@@ -229,7 +222,7 @@ fun UpdateBanner(viewModel: ParentViewModel) {
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                Icons.Outlined.SystemUpdate, contentDescription = null,
+                Icons.Rounded.SystemUpdate, contentDescription = null,
                 tint = GuardianColors.Primary, modifier = Modifier.size(26.dp)
             )
             Spacer(Modifier.width(12.dp))
@@ -239,9 +232,7 @@ fun UpdateBanner(viewModel: ParentViewModel) {
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "You have v${viewModel.appVersionName}. Download " +
-                        "Guardian.apk and install it over this app — your " +
-                        "data and pairing stay.",
+                    "Current v${viewModel.appVersionName}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -272,8 +263,7 @@ fun UpdateBanner(viewModel: ParentViewModel) {
 fun ChecklistTicks(items: Map<String, Boolean>?, updatedAtMillis: Long) {
     if (items == null) {
         Text(
-            "Setup checklist not synced yet. Open Guardian on the child " +
-                "phone (Home > Setup checklist) and it will appear here.",
+            "Setup checklist: unknown",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
@@ -313,8 +303,8 @@ fun ChecklistTicks(items: Map<String, Boolean>?, updatedAtMillis: Long) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                if (ok) Icons.Filled.CheckCircle
-                else Icons.Filled.RadioButtonUnchecked,
+                if (ok) Icons.Rounded.CheckCircle
+                else Icons.Rounded.RadioButtonUnchecked,
                 contentDescription = if (ok) "Done" else "Not done",
                 tint = if (ok) GuardianColors.Success
                 else MaterialTheme.colorScheme.onSurfaceVariant,

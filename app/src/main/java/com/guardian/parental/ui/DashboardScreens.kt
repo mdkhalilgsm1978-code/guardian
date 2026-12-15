@@ -19,29 +19,29 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccessTime
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.CardGiftcard
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.FilterAlt
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Send
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Smartphone
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.FilterAlt
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
@@ -98,23 +98,17 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
     val lang by viewModel.language.collectAsStateWithLifecycle()
     val devices by viewModel.devices.collectAsStateWithLifecycle()
     val activeId by viewModel.activeDeviceId.collectAsStateWithLifecycle()
-    val info by viewModel.deviceInfo.collectAsStateWithLifecycle()
     val todayUsage by viewModel.todayUsage.collectAsStateWithLifecycle()
     val weekUsage by viewModel.weekUsage.collectAsStateWithLifecycle()
     val syncedApps by viewModel.syncedApps.collectAsStateWithLifecycle()
     val alerts by viewModel.alerts.collectAsStateWithLifecycle()
     val rules by viewModel.safetyRules.collectAsStateWithLifecycle()
     val latestLocation by viewModel.latestLocation.collectAsStateWithLifecycle()
-    val lastSync by viewModel.lastSyncMillis.collectAsStateWithLifecycle()
-    val pending by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
     val sessionName by viewModel.sessionName.collectAsStateWithLifecycle()
     val dailyLimit by viewModel.dailyLimitMinutes.collectAsStateWithLifecycle()
     val remoteToggles by viewModel.remoteToggles.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) {
-        viewModel.refreshDevice()
-        viewModel.refreshUsage()
-    }
+    LaunchedEffect(Unit) { viewModel.refreshUsage() }
 
     val paired = devices.filter { it.paired && !it.revoked }
     val enrolled = paired.firstOrNull { it.deviceId == activeId } ?: paired.firstOrNull()
@@ -125,6 +119,7 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
     val effectiveLimit = dailyLimit + extraMinutes
     val internetPaused = rules.ruleValue("internet_pause") == "on"
     val mostUsed = todayUsage.maxByOrNull { it.foregroundMillis }
+    var cameraChoice by remember { mutableStateOf<String?>(null) }
     val report = viewModel.weeklyReport
     val dayLabels = report.dailyMinutes.map {
         SimpleDateFormat("EEE", Locale.getDefault()).format(Date(it.first))
@@ -147,7 +142,7 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    tr(lang, "dashboard_subtitle", "Guardian Parent dashboard", "গার্ডিয়ান প্যারেন্ট ড্যাশবোর্ড"),
+                    tr(lang, "dashboard_subtitle", "Parent", "প্যারেন্ট"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -160,14 +155,14 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                         }
                     }
                 }) {
-                    Icon(Icons.Outlined.Notifications, contentDescription = "Notifications")
+                    Icon(Icons.Rounded.Notifications, contentDescription = "Notifications")
                 }
             }
             Box(Modifier.clickable { navigate(Routes.PROFILE) }) {
                 GAvatar(sessionName, sizeDp = 40)
             }
             IconButton(onClick = { navigate(Routes.PROFILE) }) {
-                Icon(Icons.Outlined.Settings, contentDescription = "Settings")
+                Icon(Icons.Rounded.Settings, contentDescription = "Settings")
             }
         }
 
@@ -183,26 +178,20 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
         ) { navigate(Routes.DEVICES) }
         if (enrolled == null) {
             SectionCard {
-                Text("No child device paired yet", fontWeight = FontWeight.Bold,
+                Text("No device connected", fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Pair a child device with a temporary code or QR. Pairing needs " +
-                        "approval on both devices.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 Spacer(Modifier.height(12.dp))
                 PremiumButton(
                     text = "Pair a device",
                     onClick = { navigate(Routes.PAIR) },
                     modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Outlined.Link
+                    icon = Icons.Rounded.Link
                 )
             }
         } else {
             Card(
                 modifier = Modifier.fillMaxWidth().clickable { navigate(Routes.DEVICE_OVERVIEW) },
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -214,7 +203,7 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                             ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Outlined.Smartphone, contentDescription = null,
+                            Icon(Icons.Rounded.Smartphone, contentDescription = null,
                                 tint = Color.White, modifier = Modifier.size(28.dp))
                         }
                         Spacer(Modifier.width(14.dp))
@@ -236,30 +225,23 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         DeviceFact(
-                            Icons.Outlined.Bolt, "Battery",
+                            Icons.Rounded.Bolt, "Battery",
                             if (enrolled.batteryPercent > 0) "${enrolled.batteryPercent}%"
-                            else "Unavailable",
+                            else "Unknown",
                             Modifier.weight(1f)
                         )
                         DeviceFact(
-                            Icons.Outlined.Wifi, "Network",
-                            enrolled.networkType.ifBlank { "Unavailable" },
+                            Icons.Rounded.Wifi, "Network",
+                            enrolled.networkType.ifBlank { "Unknown" },
                             Modifier.weight(1f)
                         )
                         DeviceFact(
-                            Icons.Outlined.Sync, "Last sync",
+                            Icons.Rounded.Sync, "Last sync",
                             Format.relativeTime(
-                                maxOf(enrolled.lastSyncMillis, lastSync),
+                                enrolled.lastSyncMillis,
                                 System.currentTimeMillis()
                             ),
                             Modifier.weight(1f)
-                        )
-                    }
-                    if (pending > 0) {
-                        Text(
-                            "$pending event(s) waiting to sync",
-                            color = GuardianColors.Warning,
-                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                     SecondaryButton(
@@ -277,8 +259,8 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GQuickCard(
                     title = tr(lang, "internet", "Internet", "ইন্টারনেট"),
-                    subtitle = if (internetPaused) "Paused on child device" else "On • tap to pause",
-                    icon = if (internetPaused) Icons.Outlined.WifiOff else Icons.Outlined.Wifi,
+                    subtitle = if (enrolled == null) "Unknown" else if (internetPaused) "Paused" else "On",
+                    icon = if (internetPaused) Icons.Rounded.WifiOff else Icons.Rounded.Wifi,
                     color = if (internetPaused) GuardianColors.Warning else GuardianColors.Success,
                     modifier = Modifier.weight(1f)
                 ) { navigate(Routes.INTERNET) }
@@ -286,15 +268,15 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                     title = tr(lang, "nav_screen_time", "Screen Time", "স্ক্রিন টাইম"),
                     subtitle = "${Format.durationMinutes(todayMinutes)} of " +
                         Format.durationMinutes(effectiveLimit.toLong()) + " today",
-                    icon = Icons.Outlined.AccessTime,
+                    icon = Icons.Rounded.AccessTime,
                     color = GuardianBlue,
                     modifier = Modifier.weight(1f)
                 ) { navigate(Routes.SCREEN_TIME) }
                 GQuickCard(
                     title = tr(lang, "nav_apps", "Apps", "অ্যাপস"),
-                    subtitle = if (syncedApps.isEmpty()) "No apps synced yet"
-                    else "${syncedApps.size} apps on child device",
-                    icon = Icons.Outlined.Apps,
+                    subtitle = if (enrolled == null) "Unknown"
+                    else "${syncedApps.size} apps",
+                    icon = Icons.Rounded.Apps,
                     color = GuardianColors.Accent,
                     modifier = Modifier.weight(1f)
                 ) { navigate(Routes.APPS) }
@@ -303,25 +285,25 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                 GQuickCard(
                     title = tr(lang, "device", "Device", "ডিভাইস"),
                     subtitle = enrolled?.let {
-                        if (online) "Online • ${it.batteryPercent}% battery" else "Offline"
-                    } ?: "No device paired",
-                    icon = Icons.Outlined.Devices,
+                        if (online) "Online" else "Offline"
+                    } ?: "Not connected",
+                    icon = Icons.Rounded.Devices,
                     color = GuardianColors.SecondaryAccent,
                     modifier = Modifier.weight(1f)
                 ) { navigate(Routes.DEVICES) }
                 GQuickCard(
                     title = tr(lang, "safety", "Safety", "নিরাপত্তা"),
                     subtitle = latestLocation?.let {
-                        "Location ${Format.relativeTime(it.recordedAtMillis, System.currentTimeMillis())}"
-                    } ?: "Location unavailable",
-                    icon = Icons.Outlined.LocationOn,
+                        Format.relativeTime(it.recordedAtMillis, System.currentTimeMillis())
+                    } ?: "Unknown",
+                    icon = Icons.Rounded.LocationOn,
                     color = GuardianColors.Danger,
                     modifier = Modifier.weight(1f)
                 ) { navigate(Routes.LOCATION) }
                 GQuickCard(
                     title = tr(lang, "nav_reports", "Reports", "রিপোর্ট"),
                     subtitle = "Week: ${Format.durationMinutes(report.weekTotalMinutes)}",
-                    icon = Icons.Outlined.BarChart,
+                    icon = Icons.Rounded.BarChart,
                     color = GuardianColors.Warning,
                     modifier = Modifier.weight(1f)
                 ) { navigate(Routes.REPORTS) }
@@ -338,7 +320,7 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("Screen time today", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        if (todayUsage.isEmpty() && !viewModel.hasUsageAccess) "Unavailable"
+                        if (todayUsage.isEmpty() && !viewModel.hasUsageAccess) "Unknown"
                         else Format.durationMinutes(todayMinutes),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold
@@ -391,13 +373,7 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                 )
             } else {
                 Text(
-                    if (syncedApps.isEmpty()) {
-                        "No app usage yet. It appears here once the child device syncs " +
-                            "usage or usage access is granted on this phone."
-                    } else {
-                        "${syncedApps.size} apps synced from the child device; no usage " +
-                            "time recorded today yet."
-                    },
+                    "No usage yet",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -417,8 +393,7 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
         ) { navigate(Routes.NOTIFICATIONS) }
         if (alerts.isEmpty()) {
             SectionCard {
-                Text("No alerts yet. Safety alerts will appear here.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("No alerts", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             alerts.take(3).forEach { alert ->
@@ -426,7 +401,7 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier.size(42.dp).background(
-                                alertColor(alert.type).copy(alpha = 0.15f), RoundedCornerShape(12.dp)
+                                alertColor(alert.type).copy(alpha = 0.15f), RoundedCornerShape(14.dp)
                             ),
                             contentAlignment = Alignment.Center
                         ) {
@@ -459,64 +434,77 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                GToolItem("Messages", Icons.Outlined.Send, GuardianBlue) { navigate(Routes.MESSAGES) }
-                GToolItem("Commands", Icons.Outlined.Shield, GuardianColors.Accent) { navigate(Routes.COMMANDS) }
-                GToolItem("Gallery", Icons.Outlined.PhotoLibrary, GuardianColors.SecondaryAccent) { navigate(Routes.GALLERY) }
-                GToolItem("Screen Share", Icons.Outlined.Visibility, GuardianColors.Warning) { navigate(Routes.SCREEN_SHARE) }
-                GToolItem("Call", Icons.Outlined.Call, GuardianColors.Success) { navigate(Routes.CALL) }
-                GToolItem("Files", Icons.Outlined.Folder, GuardianBlue) { navigate(Routes.FILES) }
-                GToolItem("Vault", Icons.Outlined.Lock, GuardianColors.Accent) { navigate(Routes.VAULT) }
-                GToolItem("Rewards", Icons.Outlined.CardGiftcard, GuardianColors.Warning) { navigate(Routes.REWARDS) }
-                GToolItem("Filter", Icons.Outlined.FilterAlt, GuardianColors.Danger) { navigate(Routes.FILTER) }
-                GToolItem("Pair", Icons.Outlined.Link, GuardianColors.SecondaryAccent) { navigate(Routes.PAIR) }
+                GToolItem("Messages", Icons.Rounded.Send, GuardianBlue) { navigate(Routes.MESSAGES) }
+                GToolItem("Commands", Icons.Rounded.Shield, GuardianColors.Accent) { navigate(Routes.COMMANDS) }
+                GToolItem("Gallery", Icons.Rounded.PhotoLibrary, GuardianColors.SecondaryAccent) { navigate(Routes.GALLERY) }
+                GToolItem("Screen Share", Icons.Rounded.Visibility, GuardianColors.Warning) { navigate(Routes.SCREEN_SHARE) }
+                GToolItem("Call", Icons.Rounded.Call, GuardianColors.Success) { navigate(Routes.CALL) }
+                GToolItem("Files", Icons.Rounded.Folder, GuardianBlue) { navigate(Routes.FILES) }
+                GToolItem("Vault", Icons.Rounded.Lock, GuardianColors.Accent) { navigate(Routes.VAULT) }
+                GToolItem("Rewards", Icons.Rounded.CardGiftcard, GuardianColors.Warning) { navigate(Routes.REWARDS) }
+                GToolItem("Filter", Icons.Rounded.FilterAlt, GuardianColors.Danger) { navigate(Routes.FILTER) }
+                GToolItem("Pair", Icons.Rounded.Link, GuardianColors.SecondaryAccent) { navigate(Routes.PAIR) }
             }
         }
 
-        // Visible quick actions (v1.2.0 functionality, kept reachable).
-        GSectionHeader("Quick actions on child device")
-        SectionCard {
-            Text(
-                "Every action is visible on the child device. Flashlight, alert sound, " +
-                    "message, location, status and gallery work in the background with " +
-                    "the screen off. Calls, screenshot, photo, video and screen share " +
-                    "wake the phone so Android can show its permission/camera screen " +
-                    "(unlock may be needed). Results appear in Remote commands history.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
+        // Quick actions: disabled until a connected device is online.
+        GSectionHeader("Quick actions")
+        if (enrolled == null || !online) {
+            DeviceGateCard(viewModel) { navigate(Routes.PAIR) }
             Spacer(Modifier.height(12.dp))
+        }
+        SectionCard {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SecondaryButton("Flashlight on", { viewModel.flashlight(true) }, Modifier.weight(1f))
-                SecondaryButton("Flashlight off", { viewModel.flashlight(false) }, Modifier.weight(1f))
+                SecondaryButton(
+                    "Flashlight on", { viewModel.flashlight(true) },
+                    Modifier.weight(1f), enabled = online
+                )
+                SecondaryButton(
+                    "Flashlight off", { viewModel.flashlight(false) },
+                    Modifier.weight(1f), enabled = online
+                )
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SecondaryButton("Screenshot", { viewModel.requestScreenshot() }, Modifier.weight(1f))
-                SecondaryButton("Photo", { viewModel.requestPhoto() }, Modifier.weight(1f))
+                SecondaryButton(
+                    "Screenshot", { viewModel.requestScreenshot() },
+                    Modifier.weight(1f), enabled = online
+                )
+                SecondaryButton(
+                    "Photo", { cameraChoice = "photo" },
+                    Modifier.weight(1f), enabled = online
+                )
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SecondaryButton("Video", { viewModel.requestVideo() }, Modifier.weight(1f))
-                SecondaryButton("Gallery", { navigate(Routes.GALLERY) }, Modifier.weight(1f))
+                SecondaryButton(
+                    "Video", { cameraChoice = "video" },
+                    Modifier.weight(1f), enabled = online
+                )
+                SecondaryButton(
+                    "Gallery", { navigate(Routes.GALLERY) },
+                    Modifier.weight(1f), enabled = online
+                )
             }
         }
 
-        // Child consent toggles (read-only here; set on the child device).
-        GSectionHeader("Child remote features")
+        // Remote features (read-only). No device connected: all unknown.
+        GSectionHeader("Remote features")
         SectionCard {
-            Text(
-                "Standing consent toggles set on the child device. Only the child " +
-                    "device can change them; when auto-approve is off, each request " +
-                    "must be approved on the child's phone.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-            Spacer(Modifier.height(8.dp))
-            if (remoteToggles.isEmpty()) {
-                Text(
-                    "Toggle status unknown. Open Guardian Child once to sync toggle status.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            if (enrolled == null || remoteToggles.isEmpty()) {
+                listOf(
+                    "Screenshots", "Photo/video", "Gallery", "Flashlight",
+                    "Open app", "Screen share", "Calls"
+                ).forEach { label ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(label, Modifier.weight(1f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        GPill("UNKNOWN", MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             } else {
                 listOf(
                     "remotePaused" to "Remote features paused",
@@ -547,29 +535,27 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GQuickCard(
-                title = "This phone",
-                subtitle = "Battery ${info?.batteryPercent ?: 0}% • ${info?.networkType ?: "Unknown"}",
-                icon = Icons.Outlined.Bolt,
-                color = GuardianColors.Warning,
-                modifier = Modifier.weight(1f)
-            ) { navigate(Routes.DEVICE_OVERVIEW) }
-            GQuickCard(
-                title = "Connection",
-                subtitle = if (pending > 0) "$pending queued • tap to sync"
-                else "Synced ${Format.relativeTime(lastSync, System.currentTimeMillis())}",
-                icon = Icons.Outlined.Refresh,
-                color = GuardianColors.SecondaryAccent,
-                modifier = Modifier.weight(1f)
-            ) { navigate(Routes.CONNECTION) }
-        }
-        Text(
-            viewModel.firebaseStatus,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall
-        )
+        GQuickCard(
+            title = "Connection",
+            subtitle = if (enrolled == null) "Not connected"
+            else if (online) "Online" else "Offline",
+            icon = Icons.Rounded.Refresh,
+            color = GuardianColors.SecondaryAccent,
+            modifier = Modifier.fillMaxWidth()
+        ) { navigate(Routes.CONNECTION) }
         Spacer(Modifier.height(8.dp))
+    }
+
+    cameraChoice?.let { kind ->
+        CameraChoiceDialog(
+            title = if (kind == "photo") "Photo" else "Video",
+            onDismiss = { cameraChoice = null },
+            onChoose = { camera ->
+                if (kind == "photo") viewModel.requestPhoto(camera)
+                else viewModel.requestVideo(camera)
+                cameraChoice = null
+            }
+        )
     }
 }
 
@@ -601,9 +587,6 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
     val lang by viewModel.language.collectAsStateWithLifecycle()
     val devices by viewModel.devices.collectAsStateWithLifecycle()
     val activeId by viewModel.activeDeviceId.collectAsStateWithLifecycle()
-    val info by viewModel.deviceInfo.collectAsStateWithLifecycle()
-    val pending by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
-    val lastSync by viewModel.lastSyncMillis.collectAsStateWithLifecycle()
     val checklists by viewModel.deviceChecklists.collectAsStateWithLifecycle()
     val hiddenCount by viewModel.hiddenDeviceCount.collectAsStateWithLifecycle()
     var deviceToUnlink by remember { mutableStateOf<PairedDevice?>(null) }
@@ -617,7 +600,7 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Devices, contentDescription = null, tint = GuardianBlue)
+            Icon(Icons.Rounded.Devices, contentDescription = null, tint = GuardianBlue)
             Spacer(Modifier.width(8.dp))
             Text(
                 tr(lang, "connected_devices", "Connected Devices", "সংযুক্ত ডিভাইস"),
@@ -629,7 +612,7 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
             text = tr(lang, "pair_new_device", "Pair New Device", "নতুন ডিভাইস পেয়ার করুন"),
             onClick = { navigate(Routes.PAIR) },
             modifier = Modifier.fillMaxWidth(),
-            icon = Icons.Outlined.Link
+            icon = Icons.Rounded.Link
         )
         if (hiddenCount > 0) {
             SecondaryButton(
@@ -639,20 +622,8 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
             )
         }
         if (devices.isEmpty()) {
-            EmptyState(
-                "No devices yet",
-                "Pair a child device to see it here. Pairing requires approval on both " +
-                    "devices and codes expire in 10 minutes."
-            )
+            EmptyState("No device connected")
         } else {
-            if (paired.size > 1) {
-                Text(
-                    "Tap a device to make it the active child. Commands and controls " +
-                        "apply to the active device.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
             devices.forEach { device ->
                 val isActive = active?.deviceId == device.deviceId && !device.revoked
                 val online = isDeviceOnline(device)
@@ -660,7 +631,7 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                     modifier = Modifier.fillMaxWidth().clickable {
                         if (!device.revoked) viewModel.setActiveDevice(device.deviceId)
                     },
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = if (isActive) {
                             GuardianBlue.copy(alpha = 0.14f)
@@ -672,11 +643,11 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                             Box(
                                 Modifier.size(50.dp).background(
                                     Brush.linearGradient(listOf(GuardianBlue, GuardianColors.Accent)),
-                                    RoundedCornerShape(15.dp)
+                                    RoundedCornerShape(14.dp)
                                 ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Outlined.Smartphone, contentDescription = null,
+                                Icon(Icons.Rounded.Smartphone, contentDescription = null,
                                     tint = Color.White, modifier = Modifier.size(26.dp))
                             }
                             Spacer(Modifier.width(12.dp))
@@ -715,25 +686,24 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             DeviceFact(
-                                Icons.Outlined.Bolt, "Battery",
+                                Icons.Rounded.Bolt, "Battery",
                                 if (device.batteryPercent > 0) "${device.batteryPercent}%"
-                                else "Unavailable",
+                                else "Unknown",
                                 Modifier.weight(1f)
                             )
                             DeviceFact(
-                                Icons.Outlined.Wifi, "Network",
-                                device.networkType.ifBlank { "Unavailable" },
+                                Icons.Rounded.Wifi, "Network",
+                                device.networkType.ifBlank { "Unknown" },
                                 Modifier.weight(1f)
                             )
                             DeviceFact(
-                                Icons.Outlined.Sync, "Last sync",
+                                Icons.Rounded.Sync, "Last sync",
                                 Format.relativeTime(device.lastSyncMillis, System.currentTimeMillis()),
                                 Modifier.weight(1f)
                             )
                         }
                         Text(
-                            "Paired ${Format.relativeTime(device.pairedAtMillis, System.currentTimeMillis())}" +
-                                if (pending > 0 && isActive) " • $pending event(s) queued" else "",
+                            "Paired ${Format.relativeTime(device.pairedAtMillis, System.currentTimeMillis())}",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -777,55 +747,36 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
         }
 
         if (active != null) {
-            GSectionHeader("Remote entry • ${active.deviceName}")
+            GSectionHeader(active.deviceName)
             SectionCard {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    GToolItem("Commands", Icons.Outlined.Shield, GuardianColors.Accent) { navigate(Routes.COMMANDS) }
-                    GToolItem("Call", Icons.Outlined.Call, GuardianColors.Success) { navigate(Routes.CALL) }
-                    GToolItem("Screen Share", Icons.Outlined.Visibility, GuardianColors.Warning) { navigate(Routes.SCREEN_SHARE) }
-                    GToolItem("Gallery", Icons.Outlined.PhotoLibrary, GuardianColors.SecondaryAccent) { navigate(Routes.GALLERY) }
-                    GToolItem("Messages", Icons.Outlined.Send, GuardianBlue) { navigate(Routes.MESSAGES) }
-                    GToolItem("Location", Icons.Outlined.LocationOn, GuardianColors.Danger) { navigate(Routes.LOCATION) }
-                    GToolItem("Internet", Icons.Outlined.Wifi, GuardianColors.Success) { navigate(Routes.INTERNET) }
-                    GToolItem("Rewards", Icons.Outlined.CardGiftcard, GuardianColors.Warning) { navigate(Routes.REWARDS) }
+                    GToolItem("Commands", Icons.Rounded.Shield, GuardianColors.Accent) { navigate(Routes.COMMANDS) }
+                    GToolItem("Call", Icons.Rounded.Call, GuardianColors.Success) { navigate(Routes.CALL) }
+                    GToolItem("Screen Share", Icons.Rounded.Visibility, GuardianColors.Warning) { navigate(Routes.SCREEN_SHARE) }
+                    GToolItem("Gallery", Icons.Rounded.PhotoLibrary, GuardianColors.SecondaryAccent) { navigate(Routes.GALLERY) }
+                    GToolItem("Messages", Icons.Rounded.Send, GuardianBlue) { navigate(Routes.MESSAGES) }
+                    GToolItem("Location", Icons.Rounded.LocationOn, GuardianColors.Danger) { navigate(Routes.LOCATION) }
+                    GToolItem("Internet", Icons.Rounded.Wifi, GuardianColors.Success) { navigate(Routes.INTERNET) }
+                    GToolItem("Rewards", Icons.Rounded.CardGiftcard, GuardianColors.Warning) { navigate(Routes.REWARDS) }
                 }
             }
         }
 
-        SectionCard {
-            Text("This phone", fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                info?.let {
-                    "${it.manufacturer} ${it.model} • Android ${it.androidVersion} • " +
-                        "Battery ${it.batteryPercent}% • ${it.networkType}"
-                } ?: "Device information unavailable",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                "Last sync ${Format.relativeTime(lastSync, System.currentTimeMillis())}" +
-                    if (pending > 0) " • $pending event(s) queued" else " • nothing queued",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-            Spacer(Modifier.height(10.dp))
-            SecondaryButton(
-                text = "Connection & sync",
-                onClick = { navigate(Routes.CONNECTION) },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+        SecondaryButton(
+            text = "Connection",
+            onClick = { navigate(Routes.CONNECTION) },
+            modifier = Modifier.fillMaxWidth()
+        )
         Spacer(Modifier.height(8.dp))
     }
 
     deviceToUnlink?.let { device ->
         ConfirmationDialog(
             title = "Unlink device?",
-            message = "${device.deviceName} will be removed from Guardian Parent. " +
-                "You can pair it again later with a new code.",
+            message = "Unlink ${device.deviceName}?",
             confirmText = "Unlink",
             onConfirm = {
                 viewModel.unlinkDevice(device)
@@ -837,7 +788,7 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
     deviceToRevoke?.let { device ->
         ConfirmationDialog(
             title = "Revoke access?",
-            message = "${device.deviceName} will immediately lose access and stop syncing.",
+            message = "Revoke ${device.deviceName}?",
             confirmText = "Revoke",
             onConfirm = {
                 viewModel.revokeDevice(device)

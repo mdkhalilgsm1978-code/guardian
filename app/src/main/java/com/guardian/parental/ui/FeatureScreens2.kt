@@ -22,15 +22,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CallEnd
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.CallEnd
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -120,25 +121,20 @@ fun FilesScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                "Only files you explicitly select with Android's file picker are added. " +
-                    "Guardian never scans private photos or files. Requested files transfer through Firestore (no Firebase Storage / Blaze billing needed), up to 8 MB per file.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             if (error != null) ErrorState(error!!)
             PremiumButton(
-                text = "Select photo, video or document",
+                text = "Select file",
                 onClick = { picker.launch(arrayOf("*/*")) },
                 modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Filled.Folder
+                icon = Icons.Rounded.Folder
             )
             if (files.isEmpty()) {
-                EmptyState("No shared files", "Files you select will be listed here with size and preview actions.")
+                EmptyState("No files")
             } else {
                 files.forEach { file ->
                     SectionCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Description, contentDescription = null, tint = GuardianColors.SecondaryAccent)
+                            Icon(Icons.Rounded.Description, contentDescription = null, tint = GuardianColors.SecondaryAccent)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(file.displayName, fontWeight = FontWeight.SemiBold)
@@ -162,7 +158,7 @@ fun FilesScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                                     error = "No app can preview this file."
                                 }
                             }) {
-                                Icon(Icons.Filled.Visibility, contentDescription = "Preview")
+                                Icon(Icons.Rounded.Visibility, contentDescription = "Preview")
                             }
                             IconButton(onClick = {
                                 try {
@@ -179,10 +175,10 @@ fun FilesScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                                     error = "Sharing failed: ${e.message}"
                                 }
                             }) {
-                                Icon(Icons.Filled.Share, contentDescription = "Share")
+                                Icon(Icons.Rounded.Share, contentDescription = "Share")
                             }
                             IconButton(onClick = { pendingDelete = file }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = GuardianColors.Danger)
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = GuardianColors.Danger)
                             }
                         }
                     }
@@ -194,7 +190,7 @@ fun FilesScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     pendingDelete?.let { file ->
         ConfirmationDialog(
             title = "Delete shared file?",
-            message = "\"${file.displayName}\" will be deleted from Guardian on this device.",
+            message = "Delete \"${file.displayName}\"?",
             confirmText = "Delete",
             onConfirm = {
                 viewModel.deleteSharedFile(file)
@@ -208,11 +204,13 @@ fun FilesScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 @Composable
 fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit, onOpenFolder: () -> Unit = {}) {
     val frame by viewModel.sharingFrame.collectAsStateWithLifecycle()
-    val toggles by viewModel.remoteToggles.collectAsStateWithLifecycle()
-    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val online by viewModel.childOnline.collectAsStateWithLifecycle()
+    val connected by viewModel.hasConnectedDevice.collectAsStateWithLifecycle()
     // Local UI only: a request was sent. "Active" comes solely from the child.
     var requested by remember { mutableStateOf(false) }
-    val active = frame?.active == true && (!frame?.frameUrl.isNullOrBlank() || !frame?.frameBase64.isNullOrBlank())
+    var soundOn by remember { mutableStateOf(true) }
+    val active = frame?.active == true &&
+        (!frame?.frameUrl.isNullOrBlank() || !frame?.frameBase64.isNullOrBlank())
 
     val bitmap by produceState<Bitmap?>(null, frame?.frameUrl, frame?.frameBase64, frame?.updatedAtMillis, active) {
         val current = frame
@@ -235,93 +233,94 @@ fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit, onOpenFold
         }
     }
 
-    ScreenScaffold(title = "Screen sharing", onBack = onBack) {
+    // Session audio: played through AudioTrack when the session carries
+    // an audioBase64 chunk (read defensively — older sessions have none).
+    val audioPlayer = remember { SharingAudioPlayer() }
+    val audioChunk = remember(frame?.updatedAtMillis, active) {
+        if (active) sharingAudioChunk(frame) else null
+    }
+    LaunchedEffect(audioChunk?.first, frame?.updatedAtMillis, soundOn) {
+        val chunk = audioChunk ?: return@LaunchedEffect
+        audioPlayer.setVolume(if (soundOn) 1f else 0f)
+        if (soundOn) audioPlayer.play(chunk.first, chunk.second)
+    }
+    DisposableEffect(audioPlayer) {
+        onDispose { audioPlayer.release() }
+    }
+    LaunchedEffect(active) {
+        if (!active) audioPlayer.release()
+    }
+
+    ScreenScaffold(title = "Screen share", onBack = onBack) {
         Column(
             Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            SectionCard {
-                Text("Consent-based screen sharing", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "The child device must explicitly approve each session" +
-                        if (toggles["screenShareAuto"] == true) {
-                            " (auto-approve is ON on the child device)."
-                        } else {
-                            " — auto-approve is off, so the child must approve on their phone."
-                        } +
-                        " Android's screen-capture prompt always appears on the child device, " +
-                        "and a persistent indicator with a stop button is shown there. " +
-                        "Guardian has no silent or background screen recording.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            StatusMessageCard(viewModel)
+            if (!connected || !online) {
+                DeviceGateCard(viewModel)
             }
-            if (statusMessage != null) {
-                SectionCard { Text(statusMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            PremiumButton(
-                text = "Open Folder — received screenshots, photos, videos & voice",
-                onClick = onOpenFolder,
-                modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Filled.Folder
-            )
             SectionCard {
-                Text("Session status", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                when {
-                    active -> {
-                        Text(
-                            "Near-live preview (about 1 frame/sec)",
-                            fontWeight = FontWeight.Bold,
-                            color = GuardianColors.Success
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Session", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    GPill(
+                        when {
+                            active -> "LIVE"
+                            requested -> "REQUESTED"
+                            !connected -> "NOT CONNECTED"
+                            !online -> "OFFLINE"
+                            else -> "OFF"
+                        },
+                        when {
+                            active -> GuardianColors.Success
+                            requested -> GuardianColors.Warning
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+                if (active) {
+                    Spacer(Modifier.height(12.dp))
+                    val currentBitmap = bitmap
+                    if (currentBitmap != null) {
+                        Image(
+                            bitmap = currentBitmap.asImageBitmap(),
+                            contentDescription = "Child screen",
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp)),
+                            contentScale = ContentScale.FillWidth
                         )
-                        Spacer(Modifier.height(4.dp))
+                    } else {
                         Text(
-                            "Last frame " + Format.relativeTime(
-                                frame!!.updatedAtMillis, System.currentTimeMillis()
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall
+                            "Loading…",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    if (audioChunk != null) {
                         Spacer(Modifier.height(12.dp))
-                        val currentBitmap = bitmap
-                        if (currentBitmap != null) {
-                            Image(
-                                bitmap = currentBitmap.asImageBitmap(),
-                                contentDescription = "Latest child screen frame",
-                                modifier = Modifier.fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp)),
-                                contentScale = ContentScale.FillWidth
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                if (soundOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                                contentDescription = null,
+                                tint = GuardianColors.Primary
                             )
-                        } else {
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                "Loading latest frame…",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                if (soundOn) "Sound on" else "Sound off",
+                                modifier = Modifier.weight(1f),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            SecondaryButton(
+                                text = if (soundOn) "Mute" else "Unmute",
+                                onClick = { soundOn = !soundOn },
+                                modifier = Modifier.width(120.dp)
                             )
                         }
                     }
-                    requested -> Text(
-                        "Request sent. Waiting for the child device to approve and accept " +
-                            "Android's screen-capture prompt." +
-                            if (viewModel.firebaseConfigured) "" else
-                                " (Firebase is not configured, so the request is queued on this device.)",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    frame != null -> Text(
-                        "Session ended. Last frame " + Format.relativeTime(
-                            frame!!.updatedAtMillis, System.currentTimeMillis()
-                        ) + ".",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    else -> Text(
-                        "No active session.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
             if (active || requested) {
                 PremiumButton(
-                    text = if (active) "Stop session" else "Cancel request",
+                    text = if (active) "Stop" else "Cancel request",
                     onClick = {
                         viewModel.stopScreenShare()
                         requested = false
@@ -330,16 +329,151 @@ fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit, onOpenFold
                 )
             } else {
                 PremiumButton(
-                    text = "Request screen sharing",
+                    text = "Start screen share",
                     onClick = {
                         viewModel.requestScreenShare()
                         requested = true
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Filled.Visibility
+                    enabled = online,
+                    icon = Icons.Rounded.Visibility
                 )
             }
+            SecondaryButton(
+                text = "Folder",
+                onClick = onOpenFolder,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
+    }
+}
+
+/**
+ * Reads an optional audio chunk from a sharing session without a
+ * compile-time dependency on the field: returns Base64 audio to sample
+ * rate (Hz, default 16 kHz) when the session carries `audioBase64`
+ * (and optionally `audioSampleRate` / `sampleRate`), else null.
+ */
+private fun sharingAudioChunk(frame: Any?): Pair<String, Int>? {
+    if (frame == null) return null
+    fun read(name: String): Any? = try {
+        frame.javaClass.methods
+            .firstOrNull { it.name == name && it.parameterCount == 0 }
+            ?.invoke(frame)
+    } catch (e: Exception) {
+        null
+    } ?: try {
+        frame.javaClass.getDeclaredField(name.removePrefix("get").replaceFirstChar { it.lowercase() })
+            .apply { isAccessible = true }.get(frame)
+    } catch (e: Exception) {
+        null
+    }
+    val audio = (read("getAudioBase64") as? String)?.takeIf { it.isNotBlank() }
+        ?: return null
+    val rate = (read("getAudioSampleRate") as? Number)?.toInt()
+        ?: (read("getSampleRate") as? Number)?.toInt()
+        ?: (read("getAudioRate") as? Number)?.toInt()
+        ?: 16_000
+    return audio to rate.coerceIn(8_000, 48_000)
+}
+
+/**
+ * Plays Base64 PCM16 mono session audio on the media stream at full
+ * volume. Chunks are written to one streaming [android.media.AudioTrack]
+ * so consecutive frames play back-to-back; identical chunks are skipped.
+ */
+private class SharingAudioPlayer {
+    private var track: android.media.AudioTrack? = null
+    private var trackRate: Int = 0
+    private var lastChunkHash: Int = 0
+    @Volatile private var volume: Float = 1f
+
+    fun setVolume(value: Float) {
+        volume = value
+        try {
+            track?.setVolume(value)
+        } catch (e: Exception) {
+            // Track may be releasing; next play() recreates it.
+        }
+    }
+
+    suspend fun play(base64: String, sampleRate: Int) {
+        val hash = base64.hashCode()
+        if (hash == lastChunkHash) return
+        lastChunkHash = hash
+        val bytes = try {
+            android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+        } catch (e: Exception) {
+            return
+        }
+        if (bytes.size < 2) return
+        withContext(Dispatchers.IO) {
+            try {
+                val current = ensureTrack(sampleRate) ?: return@withContext
+                current.setVolume(volume)
+                current.write(bytes, 0, bytes.size - (bytes.size % 2))
+            } catch (e: Exception) {
+                release()
+            }
+        }
+    }
+
+    private fun ensureTrack(sampleRate: Int): android.media.AudioTrack? {
+        val existing = track
+        if (existing != null && trackRate == sampleRate &&
+            existing.state == android.media.AudioTrack.STATE_INITIALIZED
+        ) {
+            if (existing.playState != android.media.AudioTrack.PLAYSTATE_PLAYING) {
+                existing.play()
+            }
+            return existing
+        }
+        release()
+        val minBuffer = android.media.AudioTrack.getMinBufferSize(
+            sampleRate,
+            android.media.AudioFormat.CHANNEL_OUT_MONO,
+            android.media.AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBuffer <= 0) return null
+        val created = android.media.AudioTrack.Builder()
+            .setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                android.media.AudioFormat.Builder()
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO)
+                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                    .build()
+            )
+            .setBufferSizeInBytes(maxOf(minBuffer * 2, sampleRate)) // ~0.5s+ headroom
+            .setTransferMode(android.media.AudioTrack.MODE_STREAM)
+            .build()
+        if (created.state != android.media.AudioTrack.STATE_INITIALIZED) {
+            created.release()
+            return null
+        }
+        created.setVolume(volume)
+        created.play()
+        track = created
+        trackRate = sampleRate
+        return created
+    }
+
+    fun release() {
+        try {
+            track?.pause()
+            track?.flush()
+            track?.release()
+        } catch (e: Exception) {
+            // Already released.
+        }
+        track = null
+        trackRate = 0
+        lastChunkHash = 0
     }
 }
 
@@ -348,7 +482,7 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     val callState by viewModel.callState.collectAsStateWithLifecycle()
     val incomingCall by viewModel.incomingCall.collectAsStateWithLifecycle()
-    val toggles by viewModel.remoteToggles.collectAsStateWithLifecycle()
+    val online by viewModel.childOnline.collectAsStateWithLifecycle()
     var permissionMessage by remember { mutableStateOf<String?>(null) }
     // "START" or "ACCEPT:<callId>" waiting on the microphone permission.
     var pendingAction by remember { mutableStateOf<String?>(null) }
@@ -379,8 +513,7 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     executeAccept(action.removePrefix("ACCEPT:"))
             }
         } else {
-            permissionMessage =
-                "Microphone permission is needed for a voice call. It only activates during an accepted call."
+            permissionMessage = "Microphone permission needed"
         }
     }
 
@@ -417,6 +550,7 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            DeviceGateCard(viewModel)
             val incoming = incomingCall
             if (incoming != null && callState.phase == CallPhase.IDLE) {
                 SectionCard {
@@ -425,14 +559,14 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(
-                            Icons.Filled.Call,
+                            Icons.Rounded.Call,
                             contentDescription = null,
                             tint = GuardianColors.Success,
                             modifier = Modifier.size(48.dp)
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Incoming call from the child device",
+                            "Incoming call",
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleMedium
                         )
@@ -446,7 +580,7 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                                     }
                                 },
                                 modifier = Modifier.weight(1f),
-                                icon = Icons.Filled.Call
+                                icon = Icons.Rounded.Call
                             )
                             SecondaryButton(
                                 text = "Reject",
@@ -461,7 +595,7 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             SectionCard {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     Icon(
-                        Icons.Filled.Call,
+                        Icons.Rounded.Call,
                         contentDescription = null,
                         tint = GuardianColors.Accent,
                         modifier = Modifier.size(56.dp)
@@ -470,7 +604,7 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     Text(
                         when (callState.phase) {
                             CallPhase.IDLE -> "Call the child device"
-                            CallPhase.RINGING_OUT -> "Calling… waiting for the child to accept"
+                            CallPhase.RINGING_OUT -> "Calling…"
                             CallPhase.RINGING_IN -> "Incoming call"
                             CallPhase.CONNECTING -> "Connecting…"
                             CallPhase.CONNECTED -> "Connected"
@@ -500,20 +634,6 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                             }
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Real WebRTC audio call. The microphone only turns on after the " +
-                            "call is accepted, and \"Connected\" is shown only when the " +
-                            "audio actually connects. " +
-                            if (toggles["callAutoAnswer"] == true) {
-                                "Auto-answer is ON on the child device."
-                            } else {
-                                "Auto-answer is off, so the child must approve the call on their phone."
-                            } +
-                            " Video calls are not in this version — voice messages are " +
-                            "available in Messages.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     if (permissionMessage != null) {
                         Spacer(Modifier.height(8.dp))
                         Text(permissionMessage!!, color = GuardianColors.Warning)
@@ -530,7 +650,7 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        if (callState.muted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                        if (callState.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                         contentDescription = if (callState.muted) "Microphone muted" else "Microphone on",
                         tint = if (callState.muted) GuardianColors.Danger else GuardianColors.Success
                     )
@@ -547,20 +667,21 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     text = "Start call",
                     onClick = { withMicPermission("START") { executeStart() } },
                     modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Filled.Call
+                    enabled = online,
+                    icon = Icons.Rounded.Call
                 )
                 CallPhase.RINGING_OUT, CallPhase.RINGING_IN, CallPhase.CONNECTING ->
                     PremiumButton(
                         text = "Cancel call",
                         onClick = { viewModel.callEngine.endCall() },
                         modifier = Modifier.fillMaxWidth(),
-                        icon = Icons.Filled.CallEnd
+                        icon = Icons.Rounded.CallEnd
                     )
                 CallPhase.CONNECTED -> PremiumButton(
                     text = "End call",
                     onClick = { viewModel.callEngine.endCall() },
                     modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Filled.CallEnd
+                    icon = Icons.Rounded.CallEnd
                 )
             }
         }
@@ -574,7 +695,20 @@ fun CommandsScreen(
     onOpenFolder: () -> Unit = {}
 ) {
     val commands by viewModel.commands.collectAsStateWithLifecycle()
-    val toggles by viewModel.remoteToggles.collectAsStateWithLifecycle()
+    val online by viewModel.childOnline.collectAsStateWithLifecycle()
+    var cameraChoice by remember { mutableStateOf<String?>(null) }
+    // Pending rows leave the UI after 10s; tick so none go stale.
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    val visibleCommands = commands.filter { command ->
+        !((command.status == "Pending" || command.status == "Processing") &&
+            nowMillis - command.createdAtMillis >= 10_000)
+    }
     var messageText by remember { mutableStateOf("") }
     var reminderText by remember { mutableStateOf("Time for a break") }
     var dialNumber by remember { mutableStateOf("") }
@@ -590,83 +724,65 @@ fun CommandsScreen(
         if (terminalKeys.isNotEmpty()) viewModel.markCommandHistorySeen()
     }
 
-    ScreenScaffold(title = "Remote commands", onBack = onBack) {
+    ScreenScaffold(title = "Commands", onBack = onBack) {
         Column(
             Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                "Only visible actions. Every command shows on the child device; if " +
-                    "auto-approve is off there, the child must approve it on their phone. " +
-                    "A command is never shown as completed before the child device confirms it.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            DeviceGateCard(viewModel)
             if (statusMessage != null) {
                 SectionCard { Text(statusMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             SectionCard {
-                Text("Child device actions", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Screenshot/photo/video: " +
-                        if (toggles["autoScreenshot"] == true || toggles["autoPhotoVideo"] == true) {
-                            "auto-approve is ON for some captures on the child device."
-                        } else {
-                            "auto-approve is off, so the child must approve each capture on their phone."
-                        },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Text("Actions", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SecondaryButton(
                         text = "Flashlight on",
                         onClick = { viewModel.flashlight(true) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        enabled = online
                     )
                     SecondaryButton(
                         text = "Flashlight off",
                         onClick = { viewModel.flashlight(false) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        enabled = online
                     )
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SecondaryButton(
-                        text = "Request screenshot",
+                        text = "Screenshot",
                         onClick = { viewModel.requestScreenshot() },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        enabled = online
                     )
                     SecondaryButton(
-                        text = "Request photo",
-                        onClick = { viewModel.requestPhoto() },
-                        modifier = Modifier.weight(1f)
+                        text = "Photo",
+                        onClick = { cameraChoice = "photo" },
+                        modifier = Modifier.weight(1f),
+                        enabled = online
                     )
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SecondaryButton(
-                        text = "Request video",
-                        onClick = { viewModel.requestVideo() },
-                        modifier = Modifier.weight(1f)
+                        text = "Video",
+                        onClick = { cameraChoice = "video" },
+                        modifier = Modifier.weight(1f),
+                        enabled = online
                     )
                     SecondaryButton(
-                        text = "Sync gallery index",
+                        text = "Gallery sync",
                         onClick = { viewModel.requestGallerySync() },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        enabled = online
                     )
                 }
             }
             SectionCard {
-                Text("Ask child to call a number", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "The child phone wakes up and shows \"Parent wants you to call <number>\" " +
-                        "with Call / Decline. The dialer opens prefilled and the child presses " +
-                        "Call themselves — calls are never placed silently.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Text("Call a number", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = dialNumber,
@@ -678,9 +794,10 @@ fun CommandsScreen(
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     PremiumButton(
-                        text = "Request call",
+                        text = "Call",
                         onClick = { viewModel.requestDial(dialNumber) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        enabled = online
                     )
                     SecondaryButton(
                         text = "Save as my number",
@@ -698,105 +815,118 @@ fun CommandsScreen(
                 }
             }
             SectionCard {
-                Text("Send a visible message", fontWeight = FontWeight.SemiBold)
+                Text("Message", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = messageText, onValueChange = { messageText = it },
-                    label = { Text("Message shown on child device") },
-                    modifier = Modifier.fillMaxWidth()
+                    label = { Text("Message") },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = online
                 )
                 Spacer(Modifier.height(8.dp))
                 PremiumButton(
-                    text = "Send message command",
+                    text = "Send",
                     onClick = {
                         if (messageText.isNotBlank()) {
                             viewModel.sendCommand("MESSAGE", messageText.trim())
                             messageText = ""
                         }
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = online
                 )
             }
             SectionCard {
-                Text("Safety reminder", fontWeight = FontWeight.SemiBold)
+                Text("Reminder", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = reminderText, onValueChange = { reminderText = it },
                     label = { Text("Reminder text") },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = online
                 )
                 Spacer(Modifier.height(8.dp))
                 SecondaryButton(
                     text = "Send reminder",
                     onClick = { viewModel.sendCommand("REMINDER", reminderText) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = online
                 )
             }
             SecondaryButton(
-                text = "Play device alert sound",
-                onClick = { viewModel.sendCommand("PLAY_ALERT", "Parent played a device alert") },
-                modifier = Modifier.fillMaxWidth()
+                text = "Alert sound",
+                onClick = { viewModel.sendCommand("PLAY_ALERT", "alert") },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = online
             )
             SecondaryButton(
-                text = "Request location update",
-                onClick = { viewModel.sendCommand("REQUEST_LOCATION", "Parent requested location") },
-                modifier = Modifier.fillMaxWidth()
+                text = "Location",
+                onClick = { viewModel.sendCommand("REQUEST_LOCATION", "location") },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = online
             )
             SecondaryButton(
-                text = "Request device status update",
-                onClick = { viewModel.sendCommand("REQUEST_STATUS", "Parent requested device status") },
-                modifier = Modifier.fillMaxWidth()
+                text = "Device status",
+                onClick = { viewModel.sendCommand("REQUEST_STATUS", "status") },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = online
             )
             SecondaryButton(
-                text = "Request screen-time sync",
-                onClick = { viewModel.sendCommand("REQUEST_SYNC", "Parent requested screen-time sync") },
-                modifier = Modifier.fillMaxWidth()
+                text = "Sync",
+                onClick = { viewModel.sendCommand("REQUEST_SYNC", "sync") },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = online
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Command history",
+                    "History",
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f)
                 )
-                if (commands.any { it.status == "Completed" || it.status == "Failed" }) {
+                if (commands.isNotEmpty()) {
                     SecondaryButton(
-                        text = "Clear history",
+                        text = "Clear",
                         onClick = { viewModel.clearCommandHistory() }
                     )
                 }
             }
-            Text(
-                "Completed/failed results you have seen leave history on " +
-                    "the next launch; failed also expire after 24 hours. " +
-                    "Folder files are not deleted.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-            if (commands.isNotEmpty()) {
+            if (visibleCommands.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GPill(
-                        "${commands.count { it.status == "Pending" || it.status == "Processing" }} PENDING",
+                        "${visibleCommands.count { it.status == "Pending" || it.status == "Processing" }} PENDING",
                         GuardianColors.Warning
                     )
                     GPill(
-                        "${commands.count { it.status == "Completed" }} COMPLETED",
+                        "${visibleCommands.count { it.status == "Completed" }} COMPLETED",
                         GuardianColors.Success
                     )
                     GPill(
-                        "${commands.count { it.status == "Failed" }} FAILED",
+                        "${visibleCommands.count { it.status == "Failed" }} FAILED",
                         GuardianColors.Danger
                     )
                 }
             }
-            if (commands.isEmpty()) {
-                Text("No commands yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (visibleCommands.isEmpty()) {
+                Text("No commands", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                commands.forEach { command ->
+                visibleCommands.forEach { command ->
                     CommandHistoryItem(command = command, viewModel = viewModel)
                 }
             }
         }
+    }
+
+    cameraChoice?.let { kind ->
+        CameraChoiceDialog(
+            title = if (kind == "photo") "Photo" else "Video",
+            onDismiss = { cameraChoice = null },
+            onChoose = { camera ->
+                if (kind == "photo") viewModel.requestPhoto(camera)
+                else viewModel.requestVideo(camera)
+                cameraChoice = null
+            }
+        )
     }
 }
 
@@ -858,7 +988,7 @@ private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewMode
             if (command.status == "Completed" || command.status == "Failed") {
                 IconButton(onClick = { viewModel.deleteCommandHistory(command) }) {
                     Icon(
-                        Icons.Filled.Delete,
+                        Icons.Rounded.Delete,
                         contentDescription = "Delete from history",
                         tint = MaterialTheme.colorScheme.error
                     )
@@ -878,12 +1008,11 @@ private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewMode
             val (loadingBitmap, preview) = bitmapState
             if (loadingBitmap) {
                 Spacer(Modifier.height(12.dp))
-                Text("Loading result image…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else if (preview == null) {
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Result image could not be loaded. Check connection and reopen this screen, " +
-                        "or use Download below.",
+                    "Could not load image",
                     color = MaterialTheme.colorScheme.error
                 )
             }
@@ -894,18 +1023,12 @@ private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewMode
                     contentDescription = "Result of ${command.type}",
                     modifier = Modifier.fillMaxWidth()
                         .height(240.dp)
-                        .clip(RoundedCornerShape(12.dp)),
+                        .clip(RoundedCornerShape(16.dp)),
                     contentScale = ContentScale.Fit
                 )
             }
         }
         if (command.resultUrl.isNotBlank()) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Also saved in Folder (bottom bar).",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
             Spacer(Modifier.height(8.dp))
             SecondaryButton(
                 text = if (looksLikeVideo) "Download video" else "Download",

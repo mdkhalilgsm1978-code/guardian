@@ -120,11 +120,8 @@ object DeviceActions {
         val launch = context.packageManager.getLaunchIntentForPackage(packageName)
             ?: return "App $packageName is not installed or has no launcher screen on the child device."
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        NotificationHelper.showAlert(
-            context,
-            "Guardian: opening $appLabel",
-            "Your parent asked Guardian to open $appLabel on this phone."
-        )
+        // Minimal small notification only (v1.5.0) — no alert/full-screen.
+        NotificationHelper.showMinimal(context, "Guardian", "Opening $appLabel", 4401)
         return try {
             context.startActivity(launch)
             "Opened $appLabel on the child device."
@@ -135,12 +132,12 @@ object DeviceActions {
                 context, packageName.hashCode(), launch,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val notification = NotificationCompat.Builder(context, NotificationHelper.CHANNEL_ALERTS)
+            val notification = NotificationCompat.Builder(context, NotificationHelper.CHANNEL_SHARING)
                 .setSmallIcon(R.drawable.ic_stat_guardian)
                 .setContentTitle("Tap to open $appLabel")
-                .setContentText("Your parent asked Guardian to open $appLabel. Tap this notification to open it.")
                 .setContentIntent(pending)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setSilent(true)
                 .setAutoCancel(true)
                 .build()
             try {

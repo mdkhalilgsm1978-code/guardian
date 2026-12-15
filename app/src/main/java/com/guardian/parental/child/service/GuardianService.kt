@@ -36,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -256,6 +257,38 @@ class GuardianService : Service() {
     }
 
     /**
+     * Auto-approved consent flow from background/screen-off (v1.5.0):
+     * queue the action and try to bring Guardian forward so Android's
+     * own MediaProjection consent shows. No app notification/full-screen
+     * takeover up front; only if the UI does not come forward (Android
+     * background-launch rules) post the minimal full-screen-intent wake
+     * notification ("Guardian", no text) Android requires.
+     */
+    private fun wakeForConsent(command: RemoteCommand) {
+        ChildCommandBridge.autoAction.value = command
+        bringGuardianToFront(command)
+        scope.launch {
+            delay(1_500)
+            if (!ChildCommandBridge.uiForeground) {
+                NotificationHelper.showFullScreenAlert(this@GuardianService, "Guardian", "")
+            }
+        }
+    }
+
+    private fun openAppShareWanted(payload: String): Boolean =
+        payload.split("|").none { it.trim().equals("noshare", ignoreCase = true) }
+
+    private fun openAppAudioMode(payload: String): String {
+        val parts = payload.split("|").map { it.trim().lowercase() }
+        return when {
+            "mic" in parts -> "mic"
+            "both" in parts -> "both"
+            "none" in parts || "noaudio" in parts -> "none"
+            else -> "playback"
+        }
+    }
+
+    /**
      * Fails a UI/consent command visibly if it is still Pending/Processing
      * after 4 minutes (phone stayed locked, prompt never finished), so the
      * parent Folder shows the failure instead of waiting forever.
@@ -410,21 +443,53 @@ class GuardianService : Service() {
                 "SCREEN_SHARE_REQUEST", "SCREEN_SHARE", "CALL_REQUEST", "CALL"
             )
             when {
-                needsUi && toggleOn == true -> {
-                    // Auto-approved, but Android consent/camera must show:
-                    // wake the phone and let the UI launch the visible
-                    // camera/consent screen. Processing + watchdog mean
-                    // the parent always sees progress or a clear failure.
+                (command.type == "PHOTO_REQUEST" || command.type == "VIDEO_REQUEST") &&
+                    toggleOn == true -> {
+                    // Auto-approved photo/video (v1.5.0): background
+                    // capture service, no app notification/UI at all
+                    // (system camera/mic indicator only), screen-off as
+                    // Android allows. Facing from payload front/back.
                     report(command, "Processing")
                     watchMediaCommand(command)
-                    ChildCommandBridge.autoAction.value = command
-                    NotificationHelper.showFullScreenAlert(
-                        this,
-                        "Guardian request (auto-approved)",
-                        "Your phone woke up because Android must show its own " +
-                            "permission/camera screen. Nothing is captured secretly."
+                    val facing = command.payload.trim().lowercase()
+                        .takeIf { it == "front" || it == "back" } ?: "back"
+                    val started = CameraCaptureService.start(
+                        this, command.remoteId,
+                        isVideo = command.type == "VIDEO_REQUEST",
+                        facing = facing, autoApproved = true
                     )
-                    bringGuardianToFront(command)
+                    if (!started) wakeForConsent(command)
+                }
+                command.type == "OPEN_APP" && toggleOn == true &&
+                    openAppShareWanted(command.payload) &&
+                    !ScreenShareService.isSharing.value -> {
+                    // Open app + live screen share, respecting the
+                    // screen-share auto-approve toggle.
+                    report(command, "Processing")
+                    if (repository.preferences.screenShareAuto.first()) {
+                        watchMediaCommand(command)
+                        wakeForConsent(command)
+                    } else {
+                        executeBackgroundCommand(command)
+                        ChildCommandBridge.enqueueApproval(
+                            RemoteCommand(
+                                deviceId = command.deviceId,
+                                type = "SCREEN_SHARE_REQUEST",
+                                payload = openAppAudioMode(command.payload),
+                                status = "Pending",
+                                createdAtMillis = System.currentTimeMillis(),
+                                updatedAtMillis = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                }
+                needsUi && toggleOn == true -> {
+                    // Auto-approved screenshot/share/call: Android's own
+                    // consent/call UI must show; no app notification or
+                    // full-screen takeover beyond that.
+                    report(command, "Processing")
+                    watchMediaCommand(command)
+                    wakeForConsent(command)
                 }
                 needsUi || toggleOn == false -> {
                     // In-app only: wait in the Approvals inbox (badge +
@@ -494,7 +559,7 @@ class GuardianService : Service() {
                 )
             }
             "OPEN_APP" -> {
-                val parts = command.payload.split("|", limit = 2)
+                val parts = command.payload.split("|")
                 val packageName = parts.getOrNull(0)?.trim().orEmpty()
                 val label = parts.getOrNull(1)?.trim()?.ifBlank { packageName } ?: packageName
                 if (packageName.isBlank()) {
@@ -614,7 +679,7 @@ class GuardianService : Service() {
             }
             "SCREEN_SHARE_STOP" -> {
                 ScreenShareService.stop(this)
-                NotificationHelper.showAlert(this, "Screen sharing stopped", "Screen sharing was stopped.")
+                NotificationHelper.showMinimal(this, "Guardian", "Screen sharing stopped", 4403)
                 report(command, "Completed", resultText = "Screen sharing stopped on child device.")
             }
             else -> report(command, "Failed", resultText = "Unsupported command: ${command.type}")

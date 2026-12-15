@@ -22,18 +22,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Screenshot
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Screenshot
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -119,15 +119,6 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
             Modifier.fillMaxSize().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Everything received from your child's phone — screenshots, " +
-                        "photos, videos, voice messages and gallery files — " +
-                        "arrives here automatically.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
             if (statusMessage != null) {
                 item {
                     SectionCard {
@@ -156,11 +147,21 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
                     }
                     TextButton(onClick = { viewModel.refreshFolder() }) {
                         Icon(
-                            Icons.Filled.Refresh,
+                            Icons.Rounded.Refresh,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(" Refresh")
+                    }
+                    if (pending.isNotEmpty() || failed.isNotEmpty()) {
+                        TextButton(onClick = { viewModel.clearCommandHistory() }) {
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(" Clear")
+                        }
                     }
                 }
             }
@@ -185,9 +186,6 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
                 visible.isEmpty() -> item {
                     EmptyState(
                         title = "Nothing here yet",
-                        message = "Request a screenshot, photo or video from Remote " +
-                            "commands, or wait for a voice message — received " +
-                            "files appear in this Folder automatically.",
                         actionText = "Refresh",
                         onAction = { viewModel.refreshFolder() }
                     )
@@ -239,15 +237,9 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
             if (failed.isNotEmpty()) {
                 item {
                     Text(
-                        "Failed requests",
+                        "Failed",
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        "These captures did not arrive. The reason from the " +
-                            "child phone is shown — nothing fails silently.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
                     )
                 }
                 items(failed.size) { index ->
@@ -280,14 +272,10 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
     if (toDelete != null) {
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
-            icon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+            icon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
             title = { Text("Delete from Folder?") },
             text = {
-                Text(
-                    "\"${toDelete.name}\" will be deleted from Guardian cloud " +
-                        "storage and hidden on this phone. Copies already " +
-                        "downloaded to Downloads are not touched."
-                )
+                Text("Delete \"${toDelete.name}\"?")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -318,12 +306,12 @@ private fun FolderChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 private fun kindIcon(kind: String): ImageVector = when (kind) {
-    "screenshot" -> Icons.Filled.Screenshot
-    "photo" -> Icons.Filled.CameraAlt
-    "video" -> Icons.Filled.Videocam
-    "voice" -> Icons.Filled.Mic
-    "gallery" -> Icons.Filled.PhotoLibrary
-    else -> Icons.Filled.Description
+    "screenshot" -> Icons.Rounded.Screenshot
+    "photo" -> Icons.Rounded.CameraAlt
+    "video" -> Icons.Rounded.Videocam
+    "voice" -> Icons.Rounded.Mic
+    "gallery" -> Icons.Rounded.PhotoLibrary
+    else -> Icons.Rounded.Description
 }
 
 private fun kindLabel(kind: String): String = when (kind) {
@@ -352,7 +340,7 @@ private fun FolderGridItem(
     SectionCard(onClick = onClick) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
@@ -386,7 +374,7 @@ private fun FolderGridItem(
                     )
                     if (entry.kind == "video" || entry.kind == "voice") {
                         Icon(
-                            Icons.Filled.PlayArrow,
+                            Icons.Rounded.PlayArrow,
                             contentDescription = "Play",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -448,7 +436,7 @@ private fun MediaCommandRow(
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                if (failed) Icons.Filled.Warning else kindIcon(kind),
+                if (failed) Icons.Rounded.Warning else kindIcon(kind),
                 contentDescription = null,
                 tint = if (failed) GuardianColors.Danger else GuardianColors.Warning
             )
@@ -471,7 +459,7 @@ private fun MediaCommandRow(
             if (failed && onDelete != null) {
                 androidx.compose.material3.IconButton(onClick = onDelete) {
                     Icon(
-                        Icons.Filled.Delete,
+                        Icons.Rounded.Delete,
                         contentDescription = "Delete failed request",
                         tint = MaterialTheme.colorScheme.error
                     )
@@ -484,14 +472,6 @@ private fun MediaCommandRow(
                 command.resultText,
                 color = if (failed) GuardianColors.Danger
                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-        } else if (!failed) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Waiting for the child phone. The file will appear above " +
-                    "when it arrives; if it cannot, the reason shows here.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -563,19 +543,15 @@ private fun FolderViewerDialog(
                         contentDescription = entry.name,
                         modifier = Modifier.fillMaxWidth()
                             .heightIn(max = 420.dp)
-                            .clip(RoundedCornerShape(12.dp)),
+                            .clip(RoundedCornerShape(16.dp)),
                         contentScale = ContentScale.Fit
                     )
-                    else -> Text(
-                        "Image could not be loaded. Check connection, or use " +
-                            "Download below.",
-                        color = GuardianColors.Danger
-                    )
+                    else -> Text("Could not load image", color = GuardianColors.Danger)
                 }
             } else {
                 Box(
                     Modifier.fillMaxWidth().height(160.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
@@ -622,15 +598,13 @@ private fun FolderViewerDialog(
                                     }
                                     context.startActivity(intent)
                                 } catch (e: Exception) {
-                                    actionError =
-                                        "No app on this phone can play this file. " +
-                                            "Use Download instead."
+                                    actionError = "No player app"
                                 }
                             }
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Filled.PlayArrow
+                    icon = Icons.Rounded.PlayArrow
                 )
                 Spacer(Modifier.height(8.dp))
             }
@@ -657,7 +631,7 @@ private fun FolderViewerDialog(
             // Keep the Folder affordance visible in the viewer header area.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    Icons.Filled.Folder,
+                    Icons.Rounded.Folder,
                     contentDescription = null,
                     modifier = Modifier.size(14.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -670,7 +644,7 @@ private fun FolderViewerDialog(
                 )
                 Spacer(Modifier.weight(1f))
                 Icon(
-                    Icons.Filled.Download,
+                    Icons.Rounded.Download,
                     contentDescription = null,
                     modifier = Modifier.size(14.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant

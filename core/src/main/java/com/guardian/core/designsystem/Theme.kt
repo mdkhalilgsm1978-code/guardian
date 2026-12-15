@@ -16,38 +16,43 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Guardian v1.3.0 premium palette.
+ * Guardian v1.5.0 palette: deep teal primary, indigo secondary, amber
+ * accent, on a soft mint-grey (light) / deep teal-ink (dark) ground.
  *
  * Legacy field names are kept (existing screens reference them):
  * [Background] / [SecondaryBackground] / [Card] / [PrimaryText] /
  * [SecondaryText] are the DARK-theme values, the `Light*` fields are the
- * light-theme values, and [Accent] / [SecondaryAccent] are the brand blues.
- * Prefer `MaterialTheme.colorScheme` in new code so both themes work.
+ * light-theme values. Prefer `MaterialTheme.colorScheme` in new code so
+ * both themes work.
  */
 object GuardianColors {
-    // Brand / semantic (v1.3.0)
-    val Primary = Color(0xFF2563EB)
-    val SecondaryBlue = Color(0xFF3B82F6)
-    val DarkNavy = Color(0xFF0B1220)
-    val BgLight = Color(0xFFF4F7FC)
-    val Ink = Color(0xFF111827)
-    val Slate = Color(0xFF64748B)
-    val Border = Color(0xFFE5EAF2)
-    val DarkBorder = Color(0xFF24344F)
-    val DarkCard = Color(0xFF131E33)
-    val DarkCardElevated = Color(0xFF16233C)
+    // Brand / semantic (v1.5.0)
+    val Primary = Color(0xFF0F766E)          // deep teal
+    val PrimaryBright = Color(0xFF14B8A6)    // teal, dark-theme primary
+    val Indigo = Color(0xFF4F46E5)           // secondary
+    val IndigoBright = Color(0xFF818CF8)
+    val Amber = Color(0xFFF59E0B)            // accent
+    val SecondaryBlue = IndigoBright         // legacy name
+    val DarkNavy = Color(0xFF0A1A1E)         // deep teal-ink (dark ground)
+    val BgLight = Color(0xFFF4F8F7)          // soft mint-grey
+    val Ink = Color(0xFF12211F)
+    val Slate = Color(0xFF5B6B68)
+    val Border = Color(0xFFDCE8E4)
+    val DarkBorder = Color(0xFF234046)
+    val DarkCard = Color(0xFF10262B)
+    val DarkCardElevated = Color(0xFF16313A)
 
     // Legacy names, remapped to the new palette (dark-theme semantics).
     val Background = DarkNavy
     val SecondaryBackground = DarkCard
     val Card = DarkCardElevated
-    val Accent = Primary
-    val SecondaryAccent = SecondaryBlue
+    val Accent = Indigo
+    val SecondaryAccent = PrimaryBright
     val PrimaryText = Color(0xFFFFFFFF)
     /** Secondary text on dark surfaces (light equivalent: [LightSecondaryText]). */
-    val SecondaryText = Color(0xFF94A3B8)
-    val Warning = Color(0xFFF59E0B)
-    val Danger = Color(0xFFEF4444)
+    val SecondaryText = Color(0xFF9DB8B2)
+    val Warning = Amber
+    val Danger = Color(0xFFE11D48)
     val Success = Color(0xFF16A34A)
 
     // Light-theme values.
@@ -57,66 +62,87 @@ object GuardianColors {
     val LightSecondaryText = Slate
 }
 
+/** One spacing scale for every screen (dp). */
+object GuardianSpacing {
+    val screen = 16.dp
+    val cardPadding = 16.dp
+    val sectionGap = 16.dp
+    val itemGap = 12.dp
+    val tightGap = 8.dp
+    val buttonHeight = 52.dp
+    val rowMinHeight = 56.dp
+}
+
+/** One radius scale: buttons/inputs, cards, sheets, pills. */
+object GuardianRadius {
+    val button = 16.dp
+    val input = 16.dp
+    val card = 20.dp
+    val sheet = 24.dp
+    val badge = 14.dp
+    val pill = 50.dp
+}
+
 private val LightScheme = lightColorScheme(
     primary = GuardianColors.Primary,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDBEAFE),
-    onPrimaryContainer = Color(0xFF1E3A8A),
-    secondary = GuardianColors.SecondaryBlue,
+    primaryContainer = Color(0xFFCCFBF1),
+    onPrimaryContainer = Color(0xFF134E4A),
+    secondary = GuardianColors.Indigo,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE3EDFD),
-    onSecondaryContainer = Color(0xFF1E40AF),
-    tertiary = GuardianColors.Success,
+    secondaryContainer = Color(0xFFE0E7FF),
+    onSecondaryContainer = Color(0xFF312E81),
+    tertiary = Color(0xFFB45309),
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFDCFCE7),
-    onTertiaryContainer = Color(0xFF14532D),
+    tertiaryContainer = Color(0xFFFEF3C7),
+    onTertiaryContainer = Color(0xFF78350F),
     background = GuardianColors.LightBackground,
     onBackground = GuardianColors.LightText,
     surface = GuardianColors.LightCard,
     onSurface = GuardianColors.LightText,
-    surfaceVariant = Color(0xFFE8EEF7),
+    surfaceVariant = Color(0xFFE6EFEC),
     onSurfaceVariant = GuardianColors.LightSecondaryText,
     surfaceTint = GuardianColors.Primary,
     inverseSurface = GuardianColors.DarkNavy,
     inverseOnSurface = Color.White,
-    inversePrimary = Color(0xFF93C5FD),
+    inversePrimary = Color(0xFF5EEAD4),
     error = GuardianColors.Danger,
     onError = Color.White,
-    errorContainer = Color(0xFFFEE2E2),
-    onErrorContainer = Color(0xFF991B1B),
-    outline = Color(0xFFC7D2E0),
+    errorContainer = Color(0xFFFFE4E6),
+    onErrorContainer = Color(0xFF881337),
+    outline = Color(0xFFB9CCC6),
     outlineVariant = GuardianColors.Border,
-    scrim = Color(0xFF0B1220)
+    scrim = Color(0xFF0A1A1E)
 )
 
 private val DarkScheme = darkColorScheme(
-    primary = GuardianColors.SecondaryBlue,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF1E3A8A),
-    onPrimaryContainer = Color(0xFFDBEAFE),
-    secondary = Color(0xFF60A5FA),
-    onSecondary = Color(0xFF0B1220),
-    secondaryContainer = Color(0xFF1E3A5F),
-    onSecondaryContainer = Color(0xFFBFDBFE),
-    tertiary = Color(0xFF4ADE80),
-    onTertiary = Color(0xFF052E16),
-    tertiaryContainer = Color(0xFF14532D),
-    onTertiaryContainer = Color(0xFFDCFCE7),
+    primary = GuardianColors.PrimaryBright,
+    onPrimary = Color(0xFF04211D),
+    primaryContainer = Color(0xFF115E59),
+    onPrimaryContainer = Color(0xFFCCFBF1),
+    secondary = GuardianColors.IndigoBright,
+    onSecondary = Color(0xFF1E1B4B),
+    secondaryContainer = Color(0xFF3730A3),
+    onSecondaryContainer = Color(0xFFE0E7FF),
+    tertiary = Color(0xFFFBBF24),
+    onTertiary = Color(0xFF451A03),
+    tertiaryContainer = Color(0xFF92400E),
+    onTertiaryContainer = Color(0xFFFEF3C7),
     background = GuardianColors.DarkNavy,
-    onBackground = Color.White,
+    onBackground = Color(0xFFE6F2EF),
     surface = GuardianColors.DarkCard,
-    onSurface = Color.White,
+    onSurface = Color(0xFFE6F2EF),
     surfaceVariant = GuardianColors.DarkCardElevated,
     onSurfaceVariant = GuardianColors.SecondaryText,
-    surfaceTint = GuardianColors.SecondaryBlue,
-    inverseSurface = Color(0xFFF4F7FC),
+    surfaceTint = GuardianColors.PrimaryBright,
+    inverseSurface = Color(0xFFF4F8F7),
     inverseOnSurface = GuardianColors.Ink,
     inversePrimary = GuardianColors.Primary,
-    error = GuardianColors.Danger,
-    onError = Color.White,
-    errorContainer = Color(0xFF450A0A),
-    onErrorContainer = Color(0xFFFECACA),
-    outline = Color(0xFF2E425F),
+    error = Color(0xFFFB7185),
+    onError = Color(0xFF4C0519),
+    errorContainer = Color(0xFF881337),
+    onErrorContainer = Color(0xFFFFE4E6),
+    outline = Color(0xFF33565E),
     outlineVariant = GuardianColors.DarkBorder,
     scrim = Color.Black
 )
@@ -130,10 +156,10 @@ private fun guardianTypography(): Typography {
         headlineLarge = TextStyle(fontFamily = sans, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 40.sp),
         headlineMedium = TextStyle(fontFamily = sans, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 36.sp),
         headlineSmall = TextStyle(fontFamily = sans, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 32.sp),
-        titleLarge = TextStyle(fontFamily = sans, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp),
-        titleMedium = TextStyle(fontFamily = sans, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 24.sp),
+        titleLarge = TextStyle(fontFamily = sans, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp),
+        titleMedium = TextStyle(fontFamily = sans, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
         titleSmall = TextStyle(fontFamily = sans, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
-        bodyLarge = TextStyle(fontFamily = sans, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
+        bodyLarge = TextStyle(fontFamily = sans, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 23.sp),
         bodyMedium = TextStyle(fontFamily = sans, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
         bodySmall = TextStyle(fontFamily = sans, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
         labelLarge = TextStyle(fontFamily = sans, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
@@ -142,12 +168,12 @@ private fun guardianTypography(): Typography {
     )
 }
 
-/** Cards 20dp (medium), buttons 14dp (small). */
+/** Buttons/inputs 16dp (small), cards 20dp (medium), sheets 24dp (large). */
 private val GuardianShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(24.dp),
+    small = RoundedCornerShape(GuardianRadius.button),
+    medium = RoundedCornerShape(GuardianRadius.card),
+    large = RoundedCornerShape(GuardianRadius.sheet),
     extraLarge = RoundedCornerShape(28.dp)
 )
 

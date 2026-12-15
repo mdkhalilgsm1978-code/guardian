@@ -23,8 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChildCare
-import androidx.compose.material.icons.filled.SupervisorAccount
+import androidx.compose.material.icons.rounded.ChildCare
+import androidx.compose.material.icons.rounded.SupervisorAccount
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,7 +49,6 @@ import com.guardian.core.designsystem.GuardianTheme
 import com.guardian.core.designsystem.PremiumButton
 import com.guardian.core.designsystem.SecondaryButton
 import com.guardian.core.designsystem.SectionCard
-import com.guardian.core.designsystem.StatusPill
 import com.guardian.core.notifications.NotificationHelper
 import com.guardian.core.sync.SyncScheduler
 import com.guardian.core.ui.SplashScreen
@@ -104,7 +103,7 @@ class MainActivity : FragmentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     when (appMode) {
-                        "LOADING" -> SplashScreen("Parental safety, with consent")
+                        "LOADING" -> SplashScreen("Guardian")
                         "PARENT" -> {
                             val viewModel: ParentViewModel = hiltViewModel()
                             ParentApp(viewModel)
@@ -176,14 +175,11 @@ fun ModeChooserScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Install Guardian on both phones, then choose the mode " +
-                        "for this phone. Nothing is hidden.",
+                    "Choose mode",
                     color = GuardianColors.SecondaryText,
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Spacer(Modifier.height(14.dp))
-                StatusPill(text = "Visible & consent-based", color = GuardianColors.SecondaryBlue, showDot = true)
             }
         }
         if (onBack != null && previousMode != null) {
@@ -203,7 +199,7 @@ fun ModeChooserScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Filled.SupervisorAccount,
+                        Icons.Rounded.SupervisorAccount,
                         contentDescription = null,
                         tint = GuardianColors.Primary,
                         modifier = Modifier.size(26.dp)
@@ -217,7 +213,7 @@ fun ModeChooserScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "Location, screen time, messages, alerts and visible requests.",
+                        "Parent",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -228,7 +224,7 @@ fun ModeChooserScreen(
                 text = "I am a Parent",
                 onClick = { onChoose("PARENT") },
                 modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Filled.SupervisorAccount
+                icon = Icons.Rounded.SupervisorAccount
             )
         }
         Spacer(Modifier.height(16.dp))
@@ -240,7 +236,7 @@ fun ModeChooserScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Filled.ChildCare,
+                        Icons.Rounded.ChildCare,
                         contentDescription = null,
                         tint = GuardianColors.SecondaryBlue,
                         modifier = Modifier.size(26.dp)
@@ -254,7 +250,7 @@ fun ModeChooserScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "Connect to your parent, approve requests, stop sharing anytime.",
+                        "Child",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -265,12 +261,6 @@ fun ModeChooserScreen(
                 text = "I am a Child",
                 onClick = { onChoose("CHILD") },
                 modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Child mode is clearly labelled Guardian — never disguised.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
             )
         }
     }

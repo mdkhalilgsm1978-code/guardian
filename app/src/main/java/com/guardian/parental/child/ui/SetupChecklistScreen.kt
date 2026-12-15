@@ -204,16 +204,6 @@ fun SetupChecklistScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "These make Guardian work properly on this phone. " +
-                        "Your parent can see these ticks in Guardian " +
-                        "Parent > Devices. Nothing is hidden: every item " +
-                        "is a normal Android permission or setting you " +
-                        "can change.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
                 Spacer(Modifier.height(10.dp))
                 SecondaryButton(
                     text = "Re-check now",
@@ -226,7 +216,7 @@ fun SetupChecklistScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
                     Text(message!!, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            ChecklistKeys.ITEMS.forEach { (key, title, description) ->
+            ChecklistKeys.ITEMS.forEach { (key, title, _) ->
                 val ok = checklist[key] == true
                 SectionCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -241,18 +231,11 @@ fun SetupChecklistScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(title, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                description,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall
-                            )
                             if (key == ChecklistKeys.BATTERY_OPTIMIZATION && ok &&
                                 checklist[ChecklistKeys.BATTERY_OPTIMIZATION_CONFIRMED] == true
                             ) {
                                 Text(
-                                    "Done — confirmed by you (this phone " +
-                                        "hides the Android setting, so " +
-                                        "Guardian cannot verify it directly).",
+                                    "Confirmed",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -260,11 +243,7 @@ fun SetupChecklistScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
                             if (key == ChecklistKeys.BATTERY_OPTIMIZATION && !ok) {
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    "Already chose No restrictions and " +
-                                        "turned Background autostart ON, " +
-                                        "but no tick? Some phones " +
-                                        "(Realme/Oppo) hide this setting " +
-                                        "from apps.",
+                                    "Already done?",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -278,10 +257,7 @@ fun SetupChecklistScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
                             }
                             if (key == ChecklistKeys.DEVICE_ADMIN && ok) {
                                 Text(
-                                    "On — Guardian cannot be uninstalled " +
-                                        "until this is turned off in " +
-                                        "Android Settings (parent PIN " +
-                                        "needed here first).",
+                                    "On",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -308,18 +284,7 @@ fun SetupChecklistScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { showAdminConsent = false },
             title = { Text("Uninstall protection") },
-            text = {
-                Text(
-                    "Android will ask you to activate \"Guardian " +
-                        "protection\" as a device admin. While it is on, " +
-                        "Guardian cannot be uninstalled by accident — " +
-                        "admin must be turned off first in Android " +
-                        "Settings > Security > Device admin apps.\n\n" +
-                        "It does not wipe, lock or hide anything, and " +
-                        "Guardian never uses it to control this phone. " +
-                        "Turning it off from Guardian needs the parent PIN."
-                )
-            },
+            text = { Text("Android device admin") },
             confirmButton = {
                 TextButton(onClick = {
                     showAdminConsent = false
@@ -363,17 +328,7 @@ fun AdminOffGateDialog(
         title = { Text("Parent PIN needed") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Turning off uninstall protection needs the parent " +
-                        "PIN (disconnect code). After that, Android " +
-                        "Settings opens where \"Guardian protection\" " +
-                        "can be deactivated.\n\nHonest limit: Android " +
-                        "does not let any app PIN-lock its own device-" +
-                        "admin screen, so someone holding this phone " +
-                        "could still deactivate it directly in Android " +
-                        "Settings. This makes removal harder, not " +
-                        "impossible."
-                )
+                Text("Parent PIN")
                 OutlinedTextField(
                     value = pin,
                     onValueChange = { pin = it.filter { c -> c.isDigit() }.take(6) },
@@ -433,17 +388,7 @@ fun UninstallProtectionCard(viewModel: ChildViewModel) {
         Text("Uninstall protection", fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         Text(
-            if (active) {
-                "On — \"Guardian protection\" device admin is active, so " +
-                    "Guardian cannot be uninstalled until it is turned " +
-                    "off in Android Settings. It does not wipe, lock " +
-                    "or hide anything."
-            } else {
-                "Off — turn on \"Guardian protection\" (Android device " +
-                    "admin) so Guardian cannot be uninstalled by " +
-                    "accident. Android asks for your consent first; " +
-                    "it does not wipe, lock or hide anything."
-            },
+            if (active) "On" else "Off",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
@@ -458,13 +403,13 @@ fun UninstallProtectionCard(viewModel: ChildViewModel) {
         Spacer(Modifier.height(10.dp))
         if (active) {
             SecondaryButton(
-                text = "Turn off (parent PIN needed)",
+                text = "Turn off",
                 onClick = { showOffGate = true },
                 modifier = Modifier.fillMaxWidth()
             )
         } else {
             PremiumButton(
-                text = "Turn on uninstall protection",
+                text = "Turn on",
                 onClick = { showConsent = true },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -475,17 +420,7 @@ fun UninstallProtectionCard(viewModel: ChildViewModel) {
         AlertDialog(
             onDismissRequest = { showConsent = false },
             title = { Text("Uninstall protection") },
-            text = {
-                Text(
-                    "Android will ask you to activate \"Guardian " +
-                        "protection\" as a device admin. While it is on, " +
-                        "Guardian cannot be uninstalled by accident — " +
-                        "admin must be turned off first in Android " +
-                        "Settings > Security > Device admin apps.\n\n" +
-                        "It does not wipe, lock or hide anything. " +
-                        "Turning it off from Guardian needs the parent PIN."
-                )
-            },
+            text = { Text("Android device admin") },
             confirmButton = {
                 TextButton(onClick = {
                     showConsent = false

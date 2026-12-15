@@ -20,10 +20,10 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -67,6 +67,7 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     var filter by remember { mutableStateOf(GalleryFilter.ALL) }
     var selected by remember { mutableStateOf<GalleryItem?>(null) }
+    val online by viewModel.childOnline.collectAsStateWithLifecycle()
 
     val visible = items
         .filter {
@@ -83,11 +84,7 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             Modifier.fillMaxSize().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                "Thumbnails shared by the child device. Originals stay on the child device " +
-                    "until you request a specific item and the child approves the upload.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            DeviceGateCard(viewModel)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GPill(
                     if (items.isEmpty()) "NO ITEMS SHARED YET" else "${items.size} ITEMS SHARED",
@@ -111,10 +108,11 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 }
             }
             PremiumButton(
-                text = "Refresh gallery index",
+                text = "Sync gallery",
                 onClick = { viewModel.requestGallerySync() },
                 modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Filled.Refresh
+                enabled = online,
+                icon = Icons.Rounded.Refresh
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
@@ -134,18 +132,9 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 )
             }
             if (items.isEmpty()) {
-                EmptyState(
-                    "No gallery shared yet",
-                    "On the child device, open Guardian Child, grant the photos/videos " +
-                        "permission, then tap \"Share gallery index\". Thumbnails will " +
-                        "appear here. You can also tap Refresh above to ask the child " +
-                        "device to sync its index."
-                )
+                EmptyState("No gallery yet")
             } else if (visible.isEmpty()) {
-                EmptyState(
-                    "Nothing in this filter",
-                    "The child device has shared ${items.size} item(s), but none match this filter."
-                )
+                EmptyState("Nothing here")
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
@@ -196,21 +185,9 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
-                    Text(
-                        if (completedDownload != null) {
-                            "This item was already uploaded by the child device — save it " +
-                                "straight to this phone's Downloads."
-                        } else {
-                            "Download asks the child device to approve and upload this " +
-                                "original. When it finishes, it appears in Remote commands " +
-                                "history with a Download button."
-                        },
-                        style = MaterialTheme.typography.bodySmall
-                    )
                     if (item.sizeBytes > 8L * 1024 * 1024) {
                         Text(
-                            "This file is over 8 MB. Without Firebase Storage (Blaze billing), " +
-                            "files transfer through Firestore with an 8 MB limit, so it cannot be downloaded this way.",
+                            "File over 8 MB",
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -229,18 +206,19 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                             selected = null
                         }
                     ) {
-                        Icon(Icons.Filled.Download, contentDescription = null)
+                        Icon(Icons.Rounded.Download, contentDescription = null)
                         Spacer(Modifier.size(6.dp))
-                        Text("Save to Downloads")
+                        Text("Save")
                     }
                 } else {
                     TextButton(
+                        enabled = online,
                         onClick = {
                             viewModel.requestGalleryDownload(item)
                             selected = null
                         }
                     ) {
-                        Icon(Icons.Filled.Download, contentDescription = null)
+                        Icon(Icons.Rounded.Download, contentDescription = null)
                         Spacer(Modifier.size(6.dp))
                         Text("Download")
                     }
@@ -263,7 +241,7 @@ private fun GalleryThumb(item: GalleryItem, onClick: () -> Unit, modifier: Modif
     Box(
         modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
@@ -278,7 +256,7 @@ private fun GalleryThumb(item: GalleryItem, onClick: () -> Unit, modifier: Modif
             )
         } else {
             Icon(
-                if (item.isVideo) Icons.Filled.Movie else Icons.Filled.Image,
+                if (item.isVideo) Icons.Rounded.Movie else Icons.Rounded.Image,
                 contentDescription = item.displayName,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(36.dp)
@@ -295,7 +273,7 @@ private fun GalleryThumb(item: GalleryItem, onClick: () -> Unit, modifier: Modif
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    Icons.Filled.Movie,
+                    Icons.Rounded.Movie,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(14.dp)

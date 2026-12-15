@@ -18,7 +18,6 @@ import com.guardian.core.data.RemoteCommand
 import com.guardian.core.data.SharedFile
 import com.guardian.core.data.UserAccount
 import com.guardian.core.device.AppUsageInfo
-import com.guardian.core.device.DeviceActions
 import com.guardian.core.device.DeviceInfo
 import com.guardian.core.device.DeviceInfoProvider
 import com.guardian.core.device.InstalledAppInfo
@@ -38,7 +37,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -79,14 +80,26 @@ class ParentViewModel @Inject constructor(
 
     private val appContext = application.applicationContext
     val firebaseConfigured: Boolean get() = repository.firebase.isConfigured
-    val firebaseStatus: String get() = repository.firebase.statusText
 
     val devices = repository.devices.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     /** Hidden duplicate/legacy device rows ("Clean old devices" button). */
     val hiddenDeviceCount = repository.hiddenDeviceCount
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
     val alerts = repository.alerts.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val commands = repository.commands.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Command keys cleared from history in this session. Filtered out of
+     * every history/pending flow immediately, so cleared rows (pending
+     * included) never linger while the repository delete lands.
+     */
+    private val _clearedCommandKeys = MutableStateFlow<Set<String>>(emptySet())
+    private fun commandKey(command: RemoteCommand): String =
+        command.remoteId.ifBlank { "local:${command.id}" }
+
+    val commands: StateFlow<List<RemoteCommand>> = combine(
+        repository.commands, _clearedCommandKeys
+    ) { list, cleared -> list.filter { commandKey(it) !in cleared } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     /** Folder/Gallery view of commands (media results survive history cleanup). */
     val folderCommands = repository.folderCommands
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -103,8 +116,16 @@ class ParentViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList<SyncedApp>())
     val sharingFrame: StateFlow<SharingFrame?> = repository.sharingFrame
     val incomingCall: StateFlow<CallSignal?> = repository.incomingCall
-    /** Standing consent toggles set on the child device (synced via device_status). */
-    val remoteToggles: StateFlow<Map<String, Boolean>> = repository.remoteToggles
+    /**
+     * Standing consent toggles set on the child device (synced via
+     * device_status). Empty when no device is connected, so stale ON
+     * values are never shown for a disconnected device.
+     */
+    val remoteToggles: StateFlow<Map<String, Boolean>> = combine(
+        repository.remoteToggles, devices
+    ) { toggles, list ->
+        if (list.any { it.paired && !it.revoked }) toggles else emptyMap()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     // ---- Folder: every received screenshot/photo/video/voice/gallery file ----
     val folderLoading: StateFlow<Boolean> = repository.folderLoading
@@ -124,22 +145,37 @@ class ParentViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Failed media commands, shown in the Folder with their error. */
-    val failedMediaCommands: StateFlow<List<RemoteCommand>> = repository.folderCommands
-        .map { list ->
-            list.filter { it.type in MEDIA_COMMAND_TYPES && it.status == "Failed" }
-                .sortedByDescending { it.updatedAtMillis }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val failedMediaCommands: StateFlow<List<RemoteCommand>> = combine(
+        repository.folderCommands, _clearedCommandKeys
+    ) { list, cleared ->
+        list.filter {
+            it.type in MEDIA_COMMAND_TYPES && it.status == "Failed" &&
+                commandKey(it) !in cleared
+        }.sortedByDescending { it.updatedAtMillis }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** Media commands still waiting/running (Folder "in progress"). */
-    val pendingMediaCommands: StateFlow<List<RemoteCommand>> = repository.folderCommands
-        .map { list ->
-            list.filter {
-                it.type in MEDIA_COMMAND_TYPES &&
-                    (it.status == "Pending" || it.status == "Processing")
-            }.sortedByDescending { it.createdAtMillis }
+    /**
+     * Media commands still waiting/running (Folder "in progress").
+     * Rows expire from the UI after 10 seconds (the data layer expires
+     * them too); the 1s tick guarantees no stale pending row is kept.
+     */
+    val pendingMediaCommands: StateFlow<List<RemoteCommand>> = combine(
+        repository.folderCommands,
+        _clearedCommandKeys,
+        flow {
+            while (true) {
+                emit(System.currentTimeMillis())
+                delay(1_000)
+            }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    ) { list, cleared, now ->
+        list.filter {
+            it.type in MEDIA_COMMAND_TYPES &&
+                (it.status == "Pending" || it.status == "Processing") &&
+                commandKey(it) !in cleared &&
+                now - it.createdAtMillis in 0 until PENDING_EXPIRY_MILLIS
+        }.sortedByDescending { it.createdAtMillis }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Real WebRTC audio call engine (signaling via Firestore). */
     val callEngine = GuardianCallEngine(application.applicationContext, repository.firebase, myRole = "PARENT")
@@ -181,6 +217,23 @@ class ParentViewModel @Inject constructor(
     /** Selected child device for multi-child families; blank = first paired. */
     val activeDeviceId = repository.preferences.activeDeviceId
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+
+    /** True when a child device is paired and not revoked. */
+    val hasConnectedDevice: StateFlow<Boolean> = devices
+        .map { list -> list.any { it.paired && !it.revoked } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    /**
+     * True when the active child device is online (synced within the
+     * last 10 minutes, same rule as the Devices screen). Remote command
+     * buttons stay disabled until this is true.
+     */
+    val childOnline: StateFlow<Boolean> = combine(devices, activeDeviceId) { list, active ->
+        val paired = list.filter { it.paired && !it.revoked }
+        val device = paired.firstOrNull { it.deviceId == active } ?: paired.firstOrNull()
+        device != null && device.lastSyncMillis > 0 &&
+            System.currentTimeMillis() - device.lastSyncMillis < 10 * 60 * 1000
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     /** Child setup-checklist ticks per device (synced device_status). */
     val deviceChecklists: StateFlow<Map<String, DeviceChecklist>> =
@@ -273,8 +326,15 @@ class ParentViewModel @Inject constructor(
     val disconnectCode: StateFlow<PairingManager.PairingCode?> = _disconnectCode.asStateFlow()
     val disconnectCodeExpiry: StateFlow<Long> = repository.disconnectCodeExpiry
 
-    /** Parent-controlled child settings (synced remote_config). */
-    val remoteConfig: StateFlow<Map<String, Boolean>> = repository.remoteConfig
+    /**
+     * Parent-controlled child settings (synced remote_config). Empty
+     * when no device is connected, so toggles never show ON then.
+     */
+    val remoteConfig: StateFlow<Map<String, Boolean>> = combine(
+        repository.remoteConfig, devices
+    ) { config, list ->
+        if (list.any { it.paired && !it.revoked }) config else emptyMap()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
@@ -342,8 +402,7 @@ class ParentViewModel @Inject constructor(
                 if (verified == false) {
                     _emailVerificationEmail.value = email
                     _emailVerificationMessage.value =
-                        "Verification link sent to $email. Open your email, " +
-                            "tap the link, then tap \"I verified\"."
+                        "Verification link sent"
                     repository.firebase.sendEmailVerification()
                     return@launch
                 }
@@ -372,12 +431,9 @@ class ParentViewModel @Inject constructor(
             _emailVerificationEmail.value = email
             val sent = repository.firebase.sendEmailVerification()
             _emailVerificationMessage.value = if (sent.isSuccess) {
-                "Verification link sent to $email. Open your email, " +
-                    "tap the link, then tap \"I verified\"."
+                "Verification link sent"
             } else {
-                "Could not send the verification email " +
-                    "(${sent.exceptionOrNull()?.message ?: "unknown error"}). " +
-                    "Tap Resend to try again."
+                "Could not send verification email"
             }
             _authMessage.value = null
         } else {
@@ -400,12 +456,9 @@ class ParentViewModel @Inject constructor(
                     onVerified()
                 }
                 result.isFailure -> _emailVerificationMessage.value =
-                    "Could not check yet (${result.exceptionOrNull()?.message ?: "network error"}). " +
-                        "Check your connection and tap \"I verified\" again."
+                    "Could not check yet"
                 else -> _emailVerificationMessage.value =
-                    "Not verified yet. Open the email we sent to " +
-                        "${_emailVerificationEmail.value ?: "you"}, tap the link, " +
-                        "then tap \"I verified\"."
+                    "Not verified yet"
             }
         }
     }
@@ -415,11 +468,9 @@ class ParentViewModel @Inject constructor(
             val email = _emailVerificationEmail.value ?: repository.firebase.currentEmail()
             val result = repository.firebase.sendEmailVerification()
             _emailVerificationMessage.value = if (result.isSuccess) {
-                "Verification link sent to ${email ?: "your email"}. Open your " +
-                    "email, tap the link, then tap \"I verified\"."
+                "Verification link sent"
             } else {
-                "Could not resend (${result.exceptionOrNull()?.message ?: "unknown error"}). " +
-                    "Wait a minute and try again."
+                "Could not resend"
             }
         }
     }
@@ -465,7 +516,7 @@ class ParentViewModel @Inject constructor(
                     _authMessage.value = "Please enter a valid email address."
                 password.length < 8 -> _authMessage.value = "Password must be at least 8 characters."
                 repository.account(normalizedEmail) != null ->
-                    _authMessage.value = "An account with this email already exists on this device. Log in instead."
+                    _authMessage.value = "Account exists. Log in."
                 else -> {
                     val salt = PasswordHasher.generateSalt()
                     repository.saveAccount(
@@ -491,18 +542,17 @@ class ParentViewModel @Inject constructor(
                                 ) {
                                     val signIn = repository.firebase.signIn(normalizedEmail, password)
                                     if (signIn.isSuccess) {
-                                        "This email already had a Guardian account, so you were signed in instead."
+                                        "Signed in"
                                     } else {
-                                        "This email is already registered. Log in with its password " +
-                                            "(cloud sign-in failed: ${signIn.exceptionOrNull()?.message})."
+                                        "Email already registered. Log in."
                                     }
                                 } else {
-                                    "Local account created. Cloud registration failed: $error"
+                                    "Account created"
                                 }
                             }
                         }
                     } else {
-                        _authMessage.value = "Local account created. Firebase is not configured, so this account lives on this device."
+                        _authMessage.value = null
                     }
                     proceedAfterAuth(normalizedEmail, name.trim(), onSuccess)
                 }
@@ -520,9 +570,7 @@ class ParentViewModel @Inject constructor(
                     if (firebaseConfigured) {
                         val cloud = repository.firebase.signIn(normalizedEmail, password)
                         if (cloud.isFailure) {
-                            cloudNote = "Signed in on this device. Cloud sign-in failed: " +
-                                "${cloud.exceptionOrNull()?.message}. Live sync will start once " +
-                                "the cloud sign-in succeeds."
+                            cloudNote = "Signed in"
                         }
                     }
                     _authMessage.value = cloudNote
@@ -551,13 +599,11 @@ class ParentViewModel @Inject constructor(
                         _authMessage.value = null
                         proceedAfterAuth(normalizedEmail, displayName, onSuccess)
                     } else {
-                        _authMessage.value = "No account found for this email. Cloud sign-in " +
-                            "failed: ${cloud.exceptionOrNull()?.message}. Create an account first " +
-                            "if you have not registered yet."
+                        _authMessage.value = "No account for this email"
                     }
                 }
                 else -> _authMessage.value =
-                    "No account found for this email on this device. Create an account first."
+                    "No account for this email"
             }
         }
     }
@@ -568,14 +614,12 @@ class ParentViewModel @Inject constructor(
             if (firebaseConfigured) {
                 val result = repository.firebase.sendPasswordReset(normalizedEmail)
                 _authMessage.value = if (result.isSuccess) {
-                    "Password reset email sent to $normalizedEmail."
+                    "Reset email sent"
                 } else {
                     "Could not send reset email: ${result.exceptionOrNull()?.message}"
                 }
             } else {
-                _authMessage.value =
-                    "Firebase is not configured, so email reset is unavailable. " +
-                    "Use \"Reset local password\" below to set a new password for the account stored on this device."
+                _authMessage.value = "Use Reset local password below"
             }
         }
     }
@@ -590,7 +634,7 @@ class ParentViewModel @Inject constructor(
                 else -> {
                     val salt = PasswordHasher.generateSalt()
                     repository.updatePassword(normalizedEmail, PasswordHasher.hash(newPassword, salt), salt)
-                    _authMessage.value = "Local password updated. Log in with the new password."
+                    _authMessage.value = "Password updated"
                     onSuccess()
                 }
             }
@@ -848,9 +892,7 @@ class ParentViewModel @Inject constructor(
         viewModelScope.launch {
             repository.revokeDeviceAndLink(device.deviceId)
             repository.addAlert("SAFETY", "Access revoked", "Access for ${device.deviceName} was revoked.")
-            _statusMessage.value =
-                "Access revoked for ${device.deviceName}. The child phone now shows disconnected " +
-                    "and can no longer sync."
+            _statusMessage.value = "Access revoked: ${device.deviceName}"
         }
     }
 
@@ -865,7 +907,7 @@ class ParentViewModel @Inject constructor(
         viewModelScope.launch {
             val result = repository.saveRemoteConfig(mapOf(key to value))
             _statusMessage.value = if (result.isSuccess) {
-                "Child setting saved. It applies on the child phone automatically."
+                "Saved"
             } else {
                 result.exceptionOrNull()?.message ?: "Could not save the child setting."
             }
@@ -887,8 +929,7 @@ class ParentViewModel @Inject constructor(
             result.onSuccess { code ->
                 _disconnectCode.value = code
                 _statusMessage.value =
-                    "Disconnect code generated. Keep it private — the child phone " +
-                        "will ask for it to disconnect or change locked settings."
+                    "Disconnect code generated"
             }.onFailure { error ->
                 _statusMessage.value = error.message ?: "Could not generate a disconnect code."
             }
@@ -909,9 +950,9 @@ class ParentViewModel @Inject constructor(
             val location = locationProvider.currentLocation()
             if (location == null) {
                 _statusMessage.value = if (!locationProvider.hasPermission()) {
-                    "Location permission is not granted on this device."
+                    "Location permission needed"
                 } else {
-                    "Location unavailable right now. Try again outdoors or with GPS on."
+                    "Location unavailable"
                 }
             } else {
                 repository.recordLocation(
@@ -966,9 +1007,9 @@ class ParentViewModel @Inject constructor(
                 )
             )
             _statusMessage.value = if (restricted) {
-                "$label marked restricted. Enforcement uses Android parental-control mechanisms on the child device."
+                "$label restricted"
             } else {
-                "$label restriction removed."
+                "$label allowed"
             }
         }
     }
@@ -998,16 +1039,23 @@ class ParentViewModel @Inject constructor(
 
     private suspend fun sendCommandNow(type: String, payload: String, successMessage: String? = null) {
         val paired = devices.value.filter { it.paired && !it.revoked }
-        val deviceId = paired.firstOrNull { it.deviceId == activeDeviceId.value }?.deviceId
-            ?: paired.firstOrNull()?.deviceId ?: "unpaired"
-        repository.sendCommand(deviceId, type, payload)
-        _statusMessage.value = when {
-            !firebaseConfigured ->
-                "Command saved as Pending and queued. It will be delivered when Firebase sync is configured."
-            successMessage != null -> successMessage
-            else -> "Command sent. It stays Pending until the child device confirms — " +
-                "every action is visible on the child device."
+        val device = paired.firstOrNull { it.deviceId == activeDeviceId.value }
+            ?: paired.firstOrNull()
+        // Stop/off commands always go through; everything else needs a
+        // connected, online child device (buttons are disabled too).
+        val alwaysAllowed = type in setOf("SCREEN_SHARE_STOP", "FLASHLIGHT_OFF")
+        if (device == null) {
+            _statusMessage.value = "No device connected"
+            return
         }
+        val online = device.lastSyncMillis > 0 &&
+            System.currentTimeMillis() - device.lastSyncMillis < 10 * 60 * 1000
+        if (!online && !alwaysAllowed) {
+            _statusMessage.value = "Device offline"
+            return
+        }
+        repository.sendCommand(device.deviceId, type, payload)
+        _statusMessage.value = successMessage ?: "Sent"
     }
 
     // ---- Remote actions (all visible / approved on the child device) ----
@@ -1016,82 +1064,56 @@ class ParentViewModel @Inject constructor(
         viewModelScope.launch {
             sendCommandNow(
                 if (on) "FLASHLIGHT_ON" else "FLASHLIGHT_OFF",
-                if (on) "Parent turned the flashlight on" else "Parent turned the flashlight off",
-                if (on) {
-                    "Flashlight-on request sent. The child device shows a notification with a stop button."
-                } else {
-                    "Flashlight-off request sent to the child device."
-                }
+                if (on) "on" else "off",
+                if (on) "Flashlight on" else "Flashlight off"
             )
         }
     }
 
     fun requestScreenshot() {
         viewModelScope.launch {
-            sendCommandNow(
-                "SCREENSHOT_REQUEST", "Parent requested a screenshot",
-                "Screenshot requested. If auto-approve is on, Android's screen-capture " +
-                    "prompt shows on the child phone; the image then arrives in Folder."
-            )
+            sendCommandNow("SCREENSHOT_REQUEST", "screenshot", "Screenshot requested")
         }
     }
 
-    fun requestPhoto() {
+    /** [camera] is "front" or "back" — sent as the command payload. */
+    fun requestPhoto(camera: String = "back") {
+        val facing = if (camera.equals("front", ignoreCase = true)) "front" else "back"
         viewModelScope.launch {
-            sendCommandNow(
-                "PHOTO_REQUEST", "Parent requested a photo",
-                "Photo requested. The visible Guardian camera opens on the child phone " +
-                    "(3-second countdown if auto-approve is on); the photo arrives in Folder."
-            )
+            sendCommandNow("PHOTO_REQUEST", facing, "Photo requested ($facing camera)")
         }
     }
 
-    fun requestVideo() {
+    /** [camera] is "front" or "back" — sent as the command payload. */
+    fun requestVideo(camera: String = "back") {
+        val facing = if (camera.equals("front", ignoreCase = true)) "front" else "back"
         viewModelScope.launch {
-            sendCommandNow(
-                "VIDEO_REQUEST", "Parent requested a video",
-                "Video requested. The visible Guardian camera opens on the child phone " +
-                    "(about 10 seconds if auto-approve is on); the video arrives in Folder."
-            )
+            sendCommandNow("VIDEO_REQUEST", facing, "Video requested ($facing camera)")
         }
     }
 
     fun requestGallerySync() {
         viewModelScope.launch {
-            sendCommandNow(
-                "GALLERY_SYNC", "Parent requested a gallery index sync",
-                "Gallery sync requested. The child device shares its photo/video index " +
-                    "(thumbnails only) if media permission was granted there."
-            )
+            sendCommandNow("GALLERY_SYNC", "gallery", "Gallery sync requested")
         }
     }
 
     fun requestScreenShare() {
         viewModelScope.launch {
-            sendCommandNow(
-                "SCREEN_SHARE_REQUEST", "Parent requested screen sharing",
-                "Screen-sharing request sent. The child device must approve it and accept " +
-                    "Android's sharing dialog before anything is shown."
-            )
+            sendCommandNow("SCREEN_SHARE_REQUEST", "screen", "Screen share requested")
         }
     }
 
     fun stopScreenShare() {
         viewModelScope.launch {
-            sendCommandNow(
-                "SCREEN_SHARE_STOP", "Parent stopped screen sharing",
-                "Stop request sent to the child device."
-            )
+            sendCommandNow("SCREEN_SHARE_STOP", "stop", "Screen share stopped")
         }
     }
 
     /** Approval-dialog companion to callEngine.startCall(). */
     fun requestCall() {
         viewModelScope.launch {
-            sendCommandNow(
-                "CALL_REQUEST", "Parent is calling",
-                "Calling… the child device sees an incoming-call approval dialog."
-            )
+            sendCommandNow("CALL_REQUEST", "call", "Calling…")
         }
     }
 
@@ -1110,21 +1132,13 @@ class ParentViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            sendCommandNow(
-                "DIAL_REQUEST", cleaned,
-                "Call request sent. The child phone shows \"Parent wants you to call $cleaned\" " +
-                    "and the dialer opens prefilled — the child presses Call themselves."
-            )
+            sendCommandNow("DIAL_REQUEST", cleaned, "Call requested")
         }
     }
 
     fun openChildApp(packageName: String, label: String) {
         viewModelScope.launch {
-            sendCommandNow(
-                "OPEN_APP", "$packageName|$label",
-                "Asked the child device to open $label. If auto-approve is " +
-                    "off, it waits in Approvals on the child phone."
-            )
+            sendCommandNow("OPEN_APP", "$packageName|$label", "Opening $label")
         }
     }
 
@@ -1135,14 +1149,7 @@ class ParentViewModel @Inject constructor(
                 "GALLERY_DOWNLOAD",
                 "${item.mediaStoreId}|${if (item.isVideo) 1 else 0}|${item.displayName}|" +
                     "${item.mimeType}|${item.sizeBytes}",
-                if (tooLarge) {
-                    "\"${item.displayName}\" is over 8 MB. Without Firebase Storage " +
-                        "(Blaze billing), files transfer through Firestore with an 8 MB " +
-                        "limit, so the child device will refuse this download."
-                } else {
-                    "Download requested for \"${item.displayName}\". The child device must " +
-                        "approve it; when the upload finishes it arrives in Folder."
-                }
+                if (tooLarge) "File over 8 MB — cannot download" else "Download requested"
             )
         }
     }
@@ -1150,7 +1157,7 @@ class ParentViewModel @Inject constructor(
     /** Saves a command result (screenshot/photo/video/gallery file) to Downloads. */
     fun downloadResult(url: String, displayName: String, mimeType: String) {
         viewModelScope.launch {
-            _statusMessage.value = "Downloading $displayName…"
+            _statusMessage.value = "Downloading…"
             _statusMessage.value = repository.downloadMediaToDownloads(appContext, url, displayName, mimeType)
         }
     }
@@ -1203,7 +1210,7 @@ class ParentViewModel @Inject constructor(
             if (result.isFailure && entry.fileId.isNotBlank()) {
                 repository.queueCloudDelete("file_transfers", entry.fileId)
             }
-            _statusMessage.value = "Deleted \"${entry.name}\" from Folder."
+            _statusMessage.value = "Deleted"
         }
     }
 
@@ -1254,17 +1261,25 @@ class ParentViewModel @Inject constructor(
     }
 
     fun deleteCommandHistory(command: RemoteCommand) {
+        _clearedCommandKeys.value = _clearedCommandKeys.value + commandKey(command)
         viewModelScope.launch {
             repository.deleteCommandHistory(command)
-            _statusMessage.value = "Removed from command history."
+            _statusMessage.value = "Removed"
         }
     }
 
+    /**
+     * Clears command history including pending rows: keys are hidden
+     * from the UI at once, then the repository clear runs (extended to
+     * pending in the data layer). Folder files are not deleted.
+     */
     fun clearCommandHistory() {
+        _clearedCommandKeys.value = _clearedCommandKeys.value +
+            commands.value.map { commandKey(it) } +
+            folderCommands.value.map { commandKey(it) }
         viewModelScope.launch {
             repository.clearCommandHistory()
-            _statusMessage.value =
-                "Command history cleared. Folder files were not deleted."
+            _statusMessage.value = "History cleared"
         }
     }
 
@@ -1292,15 +1307,11 @@ class ParentViewModel @Inject constructor(
     fun syncNow() {
         SyncScheduler.syncNow(appContext)
         refreshDevice()
-        _statusMessage.value = if (firebaseConfigured) {
-            "Sync started in the background."
-        } else {
-            "Sync queued. Firebase is not configured, so events stay safely on this device."
-        }
+        _statusMessage.value = "Syncing…"
     }
 
     fun showTestNotification() {
-        NotificationHelper.showAlert(appContext, "Guardian", "Notifications are working on this device.")
+        NotificationHelper.showAlert(appContext, "Guardian", "Notifications on")
     }
 
     // ---- v1.3.0: appearance / device selection ----
@@ -1361,8 +1372,7 @@ class ParentViewModel @Inject constructor(
             }
             repository.revokeDeviceAndLink(device.deviceId)
             repository.removeDevice(device)
-            _statusMessage.value =
-                "${device.deviceName} unlinked. The child phone now shows disconnected."
+            _statusMessage.value = "${device.deviceName} unlinked"
         }
     }
 
@@ -1418,9 +1428,9 @@ class ParentViewModel @Inject constructor(
                 "Apps blocked during the listed hours", lines.isNotEmpty(), lines.joinToString("\n")
             )
             _statusMessage.value = if (range != null) {
-                "$label will be blocked $range on the child device."
+                "$label blocked $range"
             } else {
-                "Scheduled block removed for $label."
+                "$label unblocked"
             }
         }
     }
@@ -1433,12 +1443,7 @@ class ParentViewModel @Inject constructor(
             )
             sendCommandNow(
                 "INTERNET_PAUSE", if (on) "on" else "off",
-                if (on) {
-                    "Internet pause sent. It applies on the child device and stays visible there " +
-                        "until you resume it."
-                } else {
-                    "Internet resume sent to the child device."
-                }
+                if (on) "Internet paused" else "Internet resumed"
             )
         }
     }
@@ -1455,9 +1460,7 @@ class ParentViewModel @Inject constructor(
                 "Websites blocked on the child device",
                 domains.isNotEmpty(), domains.joinToString("\n")
             )
-            _statusMessage.value =
-                "Website filter saved. Filtering runs on the child device after the child " +
-                    "approves Guardian's filter (VPN) consent there."
+            _statusMessage.value = "Filter saved"
         }
     }
 
@@ -1526,7 +1529,7 @@ class ParentViewModel @Inject constructor(
         viewModelScope.launch {
             val minutes = rule("reward_redeem")?.value?.toIntOrNull() ?: 0
             if (minutes <= 0) {
-                _statusMessage.value = "No redeem request is waiting."
+                _statusMessage.value = "No redeem request"
                 return@launch
             }
             val extra = (rule("extra_minutes")?.value?.toIntOrNull() ?: 0) + minutes
@@ -1538,7 +1541,7 @@ class ParentViewModel @Inject constructor(
                 "reward_redeem", "Redeem request",
                 "Extra minutes requested with reward points", false, ""
             )
-            _statusMessage.value = "Redeem approved: +$minutes extra minutes today."
+            _statusMessage.value = "+$minutes minutes granted"
         }
     }
 
@@ -1548,7 +1551,7 @@ class ParentViewModel @Inject constructor(
                 "reward_redeem", "Redeem request",
                 "Extra minutes requested with reward points", false, ""
             )
-            _statusMessage.value = "Redeem request declined."
+            _statusMessage.value = "Redeem declined"
         }
     }
 
@@ -1615,6 +1618,9 @@ data class WeeklyReport(
     val daysOverLimit: Int,
     val summaryText: String
 )
+
+/** Pending media rows leave the Folder UI after this long. */
+const val PENDING_EXPIRY_MILLIS = 10_000L
 
 /** Command types whose results belong in the Folder. */
 val MEDIA_COMMAND_TYPES = setOf(

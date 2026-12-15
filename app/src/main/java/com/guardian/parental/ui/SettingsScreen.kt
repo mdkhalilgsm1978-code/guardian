@@ -15,26 +15,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.BrightnessAuto
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Phone
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Smartphone
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material.icons.outlined.Vibration
-import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -129,11 +125,9 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
                 Column(Modifier.weight(1f)) {
                     Text(sessionName ?: "Parent", fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium)
-                    Text(sessionEmail ?: "Not signed in",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
                     GPill(
-                        if (sessionEmail.isNullOrBlank()) "SIGNED OUT" else "PARENT ACCOUNT",
+                        if (sessionEmail.isNullOrBlank()) "SIGNED OUT" else "PARENT",
                         if (sessionEmail.isNullOrBlank()) GuardianColors.Warning
                         else GuardianColors.Success
                     )
@@ -141,28 +135,20 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             }
         }
 
-        SettingsSection(tr(lang, "settings_account", "Account", "অ্যাকাউন্ট"), Icons.Outlined.AccountCircle) {
+        SettingsSection(tr(lang, "settings_account", "Account", "অ্যাকাউন্ট"), Icons.Rounded.AccountCircle) {
             Text(sessionName ?: "Parent", fontWeight = FontWeight.SemiBold)
-            Text(sessionEmail ?: "Not signed in", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
             SecondaryButton(
                 text = "Send email verification",
                 onClick = { viewModel.sendVerificationEmail() },
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Change password: use Forgot password on the login screen " +
-                    "(email link with Firebase, or local reset).",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = phoneDraft,
                 onValueChange = { phoneDraft = it.filter { c -> c.isDigit() || c == '+' || c == ' ' } },
-                label = { Text("My phone number (for \"Call me\")") },
-                leadingIcon = { Icon(Icons.Outlined.Phone, contentDescription = null) },
+                label = { Text("My phone number") },
+                leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 modifier = Modifier.fillMaxWidth(), singleLine = true
             )
@@ -174,9 +160,9 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             )
         }
 
-        SettingsSection(tr(lang, "device", "Device", "ডিভাইস"), Icons.Outlined.Devices) {
+        SettingsSection(tr(lang, "device", "Device", "ডিভাইস"), Icons.Rounded.Devices) {
             Text(
-                "${paired.size} paired device(s)" +
+                "${paired.size} device(s)" +
                     (active?.let { " • active: ${it.deviceName}" } ?: ""),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -202,7 +188,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             }
         }
 
-        SettingsSection(tr(lang, "app_settings", "App", "অ্যাপ"), Icons.Outlined.Smartphone) {
+        SettingsSection(tr(lang, "app_settings", "App", "অ্যাপ"), Icons.Rounded.Smartphone) {
             Text(tr(lang, "settings_theme", "Theme", "থিম"), fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -218,9 +204,9 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
                         leadingIcon = {
                             Icon(
                                 when (value) {
-                                    "light" -> Icons.Outlined.LightMode
-                                    "dark" -> Icons.Outlined.DarkMode
-                                    else -> Icons.Outlined.BrightnessAuto
+                                    "light" -> Icons.Rounded.LightMode
+                                    "dark" -> Icons.Rounded.DarkMode
+                                    else -> Icons.Rounded.BrightnessAuto
                                 },
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
@@ -231,7 +217,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Language, contentDescription = null, tint = GuardianBlue)
+                Icon(Icons.Rounded.Language, contentDescription = null, tint = GuardianBlue)
                 Spacer(Modifier.width(10.dp))
                 Text(tr(lang, "settings_language", "Language", "ভাষা"), fontWeight = FontWeight.SemiBold)
             }
@@ -251,31 +237,28 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             Spacer(Modifier.height(6.dp))
             SettingToggleRow(
                 title = tr(lang, "nav_notifications", "Notifications", "নোটিফিকেশন"),
-                subtitle = "Guardian safety alerts on this phone",
                 checked = notifications,
                 onCheckedChange = { viewModel.setNotifications(it) }
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.VolumeUp, contentDescription = null,
+                Icon(Icons.Rounded.VolumeUp, contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     SettingToggleRow(
                         title = tr(lang, "settings_sound", "Sound", "শব্দ"),
-                        subtitle = "Play a sound for Guardian alerts",
                         checked = sound,
                         onCheckedChange = { viewModel.setSoundEnabled(it) }
                     )
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Vibration, contentDescription = null,
+                Icon(Icons.Rounded.Vibration, contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     SettingToggleRow(
                         title = tr(lang, "settings_vibration", "Vibration", "ভাইব্রেশন"),
-                        subtitle = "Vibrate for Guardian alerts",
                         checked = vibration,
                         onCheckedChange = { viewModel.setVibrationEnabled(it) }
                     )
@@ -288,30 +271,8 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             )
         }
 
-        SettingsSection(tr(lang, "settings_privacy", "Privacy", "গোপনীয়তা"), Icons.Outlined.Lock) {
-            SettingToggleRow(
-                title = "Location sharing (this phone)",
-                subtitle = "Off means no location is shared from this phone",
-                checked = locationSharing,
-                onCheckedChange = { viewModel.setLocationSharing(it) }
-            )
-            SettingToggleRow(
-                title = "Cloud synchronization",
-                subtitle = "Pause optional cloud sync; local features keep working",
-                checked = cloudSync,
-                onCheckedChange = { viewModel.setCloudSync(it) }
-            )
-            Spacer(Modifier.height(8.dp))
+        SettingsSection(tr(lang, "settings_privacy", "Privacy", "গোপনীয়তা"), Icons.Rounded.Lock) {
             Text("Auto-delete old data", fontWeight = FontWeight.SemiBold)
-            Text(
-                "Location history, Folder files (screenshots/photos/videos/" +
-                    "voice/gallery) and alerts older than this are deleted " +
-                    "automatically on both phones. Messages are never " +
-                    "auto-deleted, but very old voice-message audio (a " +
-                    "Folder file) can expire.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(7 to "7 days", 30 to "30 days", 90 to "90 days", -1 to "Never")
@@ -341,7 +302,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             SettingsLink("Screen sharing") { navigate(Routes.SCREEN_SHARE) }
             SettingsLink("Child gallery") { navigate(Routes.GALLERY) }
             SettingsLink("Shared files") { navigate(Routes.FILES) }
-            SettingsLink("Connection & sync") { navigate(Routes.CONNECTION) }
+            SettingsLink("Connection") { navigate(Routes.CONNECTION) }
             SettingsLink(tr(lang, "privacy_policy", "Privacy policy", "গোপনীয়তা নীতি")) {
                 navigate(Routes.PRIVACY)
             }
@@ -350,16 +311,15 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             }
         }
 
-        SettingsSection(tr(lang, "settings_security", "Security", "নিরাপত্তা"), Icons.Outlined.Shield) {
+        SettingsSection(tr(lang, "settings_security", "Security", "নিরাপত্তা"), Icons.Rounded.Shield) {
             SettingToggleRow(
                 title = "Biometric login",
-                subtitle = "Use fingerprint/face to unlock Guardian and the vault",
                 checked = biometric,
                 onCheckedChange = { enabled ->
                     if (enabled) {
                         val activity = context as? FragmentActivity
                         if (activity == null || !BiometricHelper.isAvailable(activity)) {
-                            localMessage = "Biometrics are not available or not enrolled on this device."
+                            localMessage = "Biometrics unavailable"
                         } else {
                             BiometricHelper.authenticate(
                                 activity, "Enable biometric login", "Confirm it is you",
@@ -378,16 +338,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             Spacer(Modifier.height(8.dp))
             Text("App-lock PIN", fontWeight = FontWeight.SemiBold)
             Text(
-                if (lockPinSet == true) {
-                    "On — Guardian Parent asks for this PIN when the app " +
-                        "opens and after the background time below. This " +
-                        "PIN is separate from the vault PIN and from the " +
-                        "child disconnect code."
-                } else {
-                    "Off — set a PIN so Guardian Parent locks when the " +
-                        "app opens. Separate from the vault PIN and the " +
-                        "child disconnect code. Child mode is unaffected."
-                },
+                if (lockPinSet == true) "On" else "Off",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -458,7 +409,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             if (lockPinSet == true) {
                 Spacer(Modifier.height(8.dp))
                 SecondaryButton(
-                    text = "Remove app-lock PIN (needs current PIN above)",
+                    text = "Remove app-lock PIN",
                     onClick = {
                         viewModel.setParentLockPin(currentPinDraft, null) { _, text ->
                             localMessage = text
@@ -484,80 +435,17 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
                 }
                 SettingToggleRow(
                     title = "Biometric unlock",
-                    subtitle = "Fingerprint/face can unlock instead of the PIN",
                     checked = lockBiometric,
                     onCheckedChange = { viewModel.setParentLockBiometric(it) }
                 )
-                Text(
-                    "Forgot the PIN? On the lock screen, tap Forgot PIN " +
-                        "and enter your account password to set a new one.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
             }
-            SettingsLink("Personal vault (PIN & files)") { navigate(Routes.VAULT) }
-            Text(
-                "Active session: ${sessionEmail ?: "none"} on this device. " +
-                    "Revoking a paired device ends its access immediately.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-            Text(
-                viewModel.firebaseStatus,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
+            SettingsLink("Vault") { navigate(Routes.VAULT) }
         }
 
-        SettingsSection(tr(lang, "support", "Support", "সহায়তা"), Icons.Outlined.HelpOutline) {
-            FaqItem(
-                "Why is a command still Pending?",
-                "A command stays Pending until the child device confirms it. If the " +
-                    "child phone is offline or remote features are paused there, it " +
-                    "applies at the next sync. Guardian never marks a command " +
-                    "completed before the child device confirms."
-            )
-            FaqItem(
-                "Can my child turn sharing off?",
-                "Yes. Location, gallery, screen share, calls and captures are " +
-                    "controlled by visible toggles and Android permissions on the " +
-                    "child device. Nothing is hidden or disguised."
-            )
-            FaqItem(
-                "Why does screen time say Unavailable?",
-                "Guardian only shows real data. Grant Usage access on this phone, " +
-                    "or open Guardian Child once so usage can sync, and the numbers " +
-                    "will appear. Nothing is estimated."
-            )
-            FaqItem(
-                "How do rewards work?",
-                "Award points from Home → More Tools → Rewards. When your child " +
-                    "requests extra minutes, approve or decline the request there."
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Info, contentDescription = null, tint = GuardianBlue,
-                    modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text("About Guardian", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Guardian Parent version ${viewModel.appVersionName} • " +
-                            "Parental safety, with consent.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-        }
-
-        SettingsSection("Updates", Icons.Outlined.Info) {
+        SettingsSection("Updates", Icons.Rounded.Info) {
             Text(
-                "Guardian ${viewModel.appVersionName} installed" +
-                    (updateInfo?.let { " • latest release ${it.tag}" } ?: "") +
-                    ". Updates come from the official GitHub releases; " +
-                    "installing Guardian.apk over this app keeps your " +
-                    "data and pairing.",
+                "Guardian ${viewModel.appVersionName}" +
+                    (updateInfo?.let { " • latest ${it.tag}" } ?: ""),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -594,7 +482,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             text = tr(lang, "settings_sign_out", "Log out", "লগ আউট"),
             onClick = { showLogout = true },
             modifier = Modifier.fillMaxWidth(),
-            icon = Icons.Outlined.SwapHoriz
+            icon = Icons.Rounded.SwapHoriz
         )
         Spacer(Modifier.height(16.dp))
     }
@@ -602,8 +490,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
     if (showUnlink && active != null) {
         ConfirmationDialog(
             title = "Unlink device?",
-            message = "${active.deviceName} will be removed from Guardian Parent. " +
-                "You can pair it again later with a new code.",
+            message = "Unlink ${active.deviceName}?",
             confirmText = "Unlink",
             onConfirm = {
                 viewModel.unlinkDevice(active)
@@ -615,7 +502,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
     if (showSwitchMode) {
         ConfirmationDialog(
             title = "Switch mode?",
-            message = "This phone will go back to the mode chooser. Your account and data stay on this device.",
+            message = "Switch mode?",
             confirmText = "Switch mode",
             onConfirm = {
                 showSwitchMode = false
@@ -627,7 +514,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
     if (showLogout) {
         ConfirmationDialog(
             title = "Log out?",
-            message = "You will need your password (or biometrics, if enabled) to sign in again. Local data stays on this device.",
+            message = "Log out?",
             confirmText = "Log out",
             onConfirm = {
                 showLogout = false
@@ -662,27 +549,7 @@ private fun SettingsLink(title: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null,
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun FaqItem(question: String, answer: String) {
-    var expanded by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(question, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-            Icon(
-                if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                contentDescription = if (expanded) "Collapse" else "Expand",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (expanded) {
-            Spacer(Modifier.height(6.dp))
-            Text(answer, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall)
-        }
     }
 }

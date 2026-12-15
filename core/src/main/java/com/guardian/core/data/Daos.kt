@@ -39,6 +39,9 @@ interface PairedDeviceDao {
 
     @Query("UPDATE paired_devices SET revoked = 1, paired = 0 WHERE deviceId = :deviceId")
     suspend fun revoke(deviceId: String)
+
+    @Query("DELETE FROM paired_devices WHERE deviceId = :deviceId")
+    suspend fun deleteByDeviceId(deviceId: String)
 }
 
 @Dao
@@ -156,6 +159,12 @@ interface RemoteCommandDao {
 
     @Query("DELETE FROM remote_commands WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM remote_commands WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
+    @Query("SELECT * FROM remote_commands WHERE deviceId = :deviceId")
+    suspend fun getByDeviceId(deviceId: String): List<RemoteCommand>
 }
 
 @Dao
@@ -222,6 +231,9 @@ interface GalleryDao {
 
     @Query("DELETE FROM gallery_items")
     suspend fun clear()
+
+    @Query("DELETE FROM gallery_items WHERE deviceId = :deviceId")
+    suspend fun deleteByDeviceId(deviceId: String)
 }
 
 @Dao

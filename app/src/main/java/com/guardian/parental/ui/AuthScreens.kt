@@ -7,18 +7,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,8 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -91,7 +88,7 @@ fun LoginScreen(
                 value = email,
                 onValueChange = { email = it },
                 label = { Text("Email") },
-                leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -102,12 +99,12 @@ fun LoginScreen(
                 value = password,
                 onValueChange = { password = it },
                 label = { Text("Password") },
-                leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                 trailingIcon = {
                     IconButton(onClick = { showPassword = !showPassword }) {
                         Icon(
-                            if (showPassword) Icons.Outlined.VisibilityOff
-                            else Icons.Outlined.Visibility,
+                            if (showPassword) Icons.Rounded.VisibilityOff
+                            else Icons.Rounded.Visibility,
                             contentDescription = if (showPassword) "Hide password" else "Show password"
                         )
                     }
@@ -156,8 +153,7 @@ fun EmailVerificationScreen(
         Spacer(Modifier.height(8.dp))
         SectionCard {
             Text(
-                message ?: "Verification link sent to $email. Open your " +
-                    "email, tap the link, then tap \"I verified\".",
+                message ?: "Verification link sent",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(16.dp))
@@ -205,14 +201,14 @@ fun RegisterScreen(viewModel: ParentViewModel, onRegistered: () -> Unit, onBack:
             SectionCard {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it }, label = { Text("Your name") },
-                    leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = email, onValueChange = { email = it }, label = { Text("Email") },
-                    leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
@@ -221,12 +217,12 @@ fun RegisterScreen(viewModel: ParentViewModel, onRegistered: () -> Unit, onBack:
                 OutlinedTextField(
                     value = password, onValueChange = { password = it },
                     label = { Text("Password (8+ characters)") },
-                    leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                     trailingIcon = {
                         IconButton(onClick = { showPassword = !showPassword }) {
                             Icon(
-                                if (showPassword) Icons.Outlined.VisibilityOff
-                                else Icons.Outlined.Visibility,
+                                if (showPassword) Icons.Rounded.VisibilityOff
+                                else Icons.Rounded.Visibility,
                                 contentDescription = "Toggle password visibility"
                             )
                         }
@@ -241,7 +237,7 @@ fun RegisterScreen(viewModel: ParentViewModel, onRegistered: () -> Unit, onBack:
                 OutlinedTextField(
                     value = confirm, onValueChange = { confirm = it },
                     label = { Text("Confirm password") },
-                    leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                     visualTransformation = if (showPassword) VisualTransformation.None
                     else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -260,7 +256,7 @@ fun RegisterScreen(viewModel: ParentViewModel, onRegistered: () -> Unit, onBack:
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Outlined.Shield
+                    icon = Icons.Rounded.Shield
                 )
             }
                 Spacer(Modifier.height(12.dp))
@@ -287,7 +283,7 @@ fun ForgotPasswordScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 OutlinedTextField(
                     value = email, onValueChange = { email = it },
                     label = { Text("Account email") },
-                    leadingIcon = { Icon(Icons.Outlined.Email, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
@@ -297,23 +293,16 @@ fun ForgotPasswordScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     text = "Email me a reset link",
                     onClick = { viewModel.forgotPassword(email) },
                     modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Outlined.Email
+                    icon = Icons.Rounded.Email
                 )
             }
             SectionCard {
                 Text("Local account reset", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "If Firebase is not configured, set a new password for the " +
-                        "account stored on this device.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = newPassword, onValueChange = { newPassword = it },
                     label = { Text("New password (8+ characters)") },
-                    leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     shape = RoundedCornerShape(16.dp),
