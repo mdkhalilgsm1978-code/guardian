@@ -61,7 +61,7 @@ class FilterVpnService : VpnService() {
     private var packetThread: Thread? = null
     // Recreated on each start: shutdown() kills it, and a reused service
     // instance must not keep a dead executor (allowed DNS would fail).
-    private var forwardExecutor = Executors.newFixedThreadPool(4)
+    private var forwardExecutor = Executors.newFixedThreadPool(2)
     private val writeLock = Any()
 
     @Volatile private var blockedDomains: Set<String> = emptySet()
@@ -97,7 +97,7 @@ class FilterVpnService : VpnService() {
             // icon remains visible either way.
         }
         if (forwardExecutor.isShutdown) {
-            forwardExecutor = Executors.newFixedThreadPool(4)
+            forwardExecutor = Executors.newFixedThreadPool(2)
         }
         if (tunInterface == null) {
             if (!establishTunnel()) {

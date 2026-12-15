@@ -2326,14 +2326,25 @@ subtitle = "Parent can sync/download gallery files (needs media permission)",
                 text = "Allow ignoring battery optimizations",
                 onClick = {
                     try {
+                        // List first (v1.4.2): on Realme/Oppo the
+                        // per-app request opens Battery details, where
+                        // "No restrictions" never sets the whitelist.
                         context.startActivity(
                             android.content.Intent(
-                                android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                android.net.Uri.parse("package:" + context.packageName)
+                                android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
                             )
                         )
                     } catch (e: Exception) {
-                        localMessage = "Could not open battery settings on this phone."
+                        try {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    android.net.Uri.parse("package:" + context.packageName)
+                                )
+                            )
+                        } catch (e2: Exception) {
+                            localMessage = "Could not open battery settings on this phone."
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -2577,7 +2588,7 @@ subtitle = "Save a location point about every 15 minutes (needs location sharing
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            "Guardian version 1.4.1 (Child mode) • ${viewModel.firebaseStatus}",
+            "Guardian version 1.4.2 (Child mode) • ${viewModel.firebaseStatus}",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )

@@ -1,5 +1,44 @@
 # Changelog
 
+## 1.4.2 — Battery optimization tick (Realme) + battery drain (versionCode 8)
+- Setup checklist "Battery optimization off" now actually completes on
+  Realme/Oppo: Fix opens the Android battery-optimization list first
+  (the per-app request intent landed on Realme "Battery details",
+  where "No restrictions" never sets the whitelist, so the tick never
+  came), with the request intent as fallback. Item text explains
+  Realme/Oppo: No restrictions + Background autostart ON. If the
+  system check still reads false, an "I did this" button stores a
+  manual confirmation (prefs) that counts as done and syncs to the
+  parent honestly labelled "confirmed on child phone" — never shown
+  as system-verified. Same list-first order in Child Settings.
+- Battery drain audit (Guardian showed 52.83% battery use) and cuts,
+  keeping instant commands via the Firestore command listener:
+  * Child phone no longer keeps live listeners on parent-only
+    collections (location_shares, device_status echo, gallery_items
+    with base64 thumbnails, synced_apps, sharing_sessions with base64
+    screen frames) — it keeps commands, calls, messages,
+    notifications, safety_rules only.
+  * App-list sync (up to 200 Firestore doc writes) only uploads when
+    the list changed (hash in prefs) or once a day; identical
+    checklist ticks are no longer re-written on every screen resume.
+  * Status+apps publish throttle 5 -> 15 minutes.
+  * Child UI 1-minute safety loop runs only while the UI is
+    foreground (the service loop covers background); lock ticker
+    30s -> 60s.
+  * Service periodic checks: 5 min screen-on, 15 min screen-off.
+  * Location history/geofence fetch 10 -> 30 min, history record
+    15 -> 30 min, reusing a recent cached fix instead of powering
+    location hardware each cycle (parent-requested location is
+    still a fresh fix). New-app scan 15 -> 60 min in background
+    (still forced on app open); app-block usage scan 4 -> 10 min.
+  * Website-filter DNS forward pool 4 -> 2 threads (blocking TUN
+    read was already idle-friendly; WakeLock was already
+    command-only with timeout+release; screen-share frames only
+    run during a visible session).
+- Trade-off, honestly: geofence enter/exit and new-app alerts can now
+  lag up to ~30/~60 minutes in the background (instant on app open);
+  commands, calls, messages and SOS are unchanged/instant.
+
 ## 1.4.1 — Duplicate devices + silent delete (versionCode 7)
 - Devices list auto-dedupes: legacy duplicates (same model+name as a
   newer/online device, long-offline) are auto-hidden persistently;

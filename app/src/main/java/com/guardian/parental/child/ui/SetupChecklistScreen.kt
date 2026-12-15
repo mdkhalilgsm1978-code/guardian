@@ -156,11 +156,17 @@ fun SetupChecklistScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
                 }
             )
             ChecklistKeys.BATTERY_OPTIMIZATION -> openSettings(
+                // List first: on Realme/Oppo the per-app request intent
+                // opens "Battery details", where "No restrictions" does
+                // NOT set the Android whitelist, so the tick never came.
+                // The list lets the user pick Guardian > Don't optimize
+                // where the OEM exposes it; the request intent is the
+                // fallback, and "I did this" covers OEMs hiding both.
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
                 Intent(
                     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                     Uri.parse("package:" + context.packageName)
-                ),
-                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                )
             )
             ChecklistKeys.BACKGROUND_CONNECTION ->
                 viewModel.enableBackgroundConnectionFromChecklist()
@@ -240,6 +246,36 @@ fun SetupChecklistScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            if (key == ChecklistKeys.BATTERY_OPTIMIZATION && ok &&
+                                checklist[ChecklistKeys.BATTERY_OPTIMIZATION_CONFIRMED] == true
+                            ) {
+                                Text(
+                                    "Done — confirmed by you (this phone " +
+                                        "hides the Android setting, so " +
+                                        "Guardian cannot verify it directly).",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            if (key == ChecklistKeys.BATTERY_OPTIMIZATION && !ok) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    "Already chose No restrictions and " +
+                                        "turned Background autostart ON, " +
+                                        "but no tick? Some phones " +
+                                        "(Realme/Oppo) hide this setting " +
+                                        "from apps.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                SecondaryButton(
+                                    text = "I did this",
+                                    onClick = {
+                                        viewModel.confirmBatteryOptimization()
+                                    }
+                                )
+                            }
                             if (key == ChecklistKeys.DEVICE_ADMIN && ok) {
                                 Text(
                                     "On — Guardian cannot be uninstalled " +

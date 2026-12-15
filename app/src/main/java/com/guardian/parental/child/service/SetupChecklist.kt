@@ -48,6 +48,14 @@ object SetupChecklist {
     suspend fun evaluate(context: Context): Map<String, Boolean> {
         val preferences = GuardianPreferences(context)
         val backgroundOn = preferences.backgroundConnection.first()
+        // Realme/Oppo: "No restrictions" + Background autostart ON is the
+        // real exemption, but PowerManager still reports false because
+        // the OEM hides the Android whitelist. A manual "I did this"
+        // confirmation then counts as done, synced with an honest
+        // "confirmed by you" flag (never presented as system-verified).
+        val batteryExempt = batteryOptimizationExempt(context)
+        val batteryConfirmed = !batteryExempt &&
+            preferences.batteryOptConfirmed.first()
         return linkedMapOf(
             ChecklistKeys.NOTIFICATIONS to notificationsGranted(context),
             ChecklistKeys.LOCATION to (
@@ -59,7 +67,8 @@ object SetupChecklist {
             ChecklistKeys.MICROPHONE to
                 granted(context, Manifest.permission.RECORD_AUDIO),
             ChecklistKeys.MEDIA to DeviceActions.hasMediaPermission(context),
-            ChecklistKeys.BATTERY_OPTIMIZATION to batteryOptimizationExempt(context),
+            ChecklistKeys.BATTERY_OPTIMIZATION to (batteryExempt || batteryConfirmed),
+            ChecklistKeys.BATTERY_OPTIMIZATION_CONFIRMED to batteryConfirmed,
             // On means the toggle is on AND the service is actually up.
             ChecklistKeys.BACKGROUND_CONNECTION to
                 (backgroundOn && GuardianService.isRunning),

@@ -186,7 +186,17 @@ class GuardianService : Service() {
                 } catch (e: Exception) {
                     // Checks are best-effort and must never kill the service.
                 }
-                kotlinx.coroutines.delay(5 * 60 * 1000L)
+                // Battery (v1.4.2): screen-off checks run every
+                // 15 minutes instead of 5 — commands still arrive
+                // instantly via the Firestore listener, which is not
+                // polled. Screen-on stays 5 minutes so lock/app-block
+                // reminders feel responsive while the phone is in use.
+                val powerManager = getSystemService(Context.POWER_SERVICE)
+                    as? PowerManager
+                val screenOn = powerManager?.isInteractive == true
+                kotlinx.coroutines.delay(
+                    if (screenOn) 5 * 60 * 1000L else 15 * 60 * 1000L
+                )
             }
         }
     }
@@ -1039,7 +1049,7 @@ object ChildSafetyChecks {
         force: Boolean
     ) {
         val now = System.currentTimeMillis()
-        if (!force && now - lastNewAppCheckMillis < 15 * 60 * 1000L) return
+        if (!force && now - lastNewAppCheckMillis < 60 * 60 * 1000L) return
         lastNewAppCheckMillis = now
         val apps = installedAppsProvider.launcherApps()
             .filter { it.packageName != context.packageName }
@@ -1067,8 +1077,9 @@ object ChildSafetyChecks {
     /**
      * Location history + geofences, only while the child has location
      * sharing ON and Android permission is granted. History points are
-     * recorded at most every ~15 minutes; geofences are evaluated on each
-     * fetch (fetches throttled to ~10 minutes in the background loop).
+     * recorded at most every ~30 minutes; geofences are evaluated on each
+     * fetch (fetches throttled to ~30 minutes in the background loop,
+     * reusing a recent cached fix when one exists — v1.4.2 battery).
      */
     private suspend fun checkLocation(
         context: Context,
@@ -1080,11 +1091,11 @@ object ChildSafetyChecks {
         if (!repository.preferences.locationSharingEnabled.first()) return
         if (!locationProvider.hasPermission()) return
         val now = System.currentTimeMillis()
-        if (!force && now - lastLocationFetchMillis < 10 * 60 * 1000L) return
-        val location = locationProvider.currentLocation() ?: return
+        if (!force && now - lastLocationFetchMillis < 30 * 60 * 1000L) return
+        val location = locationProvider.recentOrCurrentLocation(15 * 60 * 1000L) ?: return
         lastLocationFetchMillis = now
         val historyEnabled = repository.preferences.locationHistoryEnabled.first()
-        if (historyEnabled && now - lastLocationRecordMillis >= 15 * 60 * 1000L) {
+        if (historyEnabled && now - lastLocationRecordMillis >= 30 * 60 * 1000L) {
             lastLocationRecordMillis = now
             val deviceId = repository.preferences.deviceId.first() ?: "this-device"
             repository.recordLocation(
@@ -1210,7 +1221,7 @@ object ChildSafetyChecks {
             return cachedBlockedApps
         }
         val now = System.currentTimeMillis()
-        if (!force && now - lastAppBlockCheckMillis < 4 * 60 * 1000L) return cachedBlockedApps
+        if (!force && now - lastAppBlockCheckMillis < 10 * 60 * 1000L) return cachedBlockedApps
         lastAppBlockCheckMillis = now
         val usageProvider = UsageStatsProvider(context)
         if (!usageProvider.hasUsageAccess()) {

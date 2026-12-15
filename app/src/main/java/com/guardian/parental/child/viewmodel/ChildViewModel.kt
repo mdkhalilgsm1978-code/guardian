@@ -146,11 +146,11 @@ class ChildViewModel @Inject constructor(
     private val minuteTicker = flow {
         while (true) {
             emit(System.currentTimeMillis())
-            delay(30_000L)
+            delay(60_000L)
         }
     }
 
-    /** Active bedtime/study lock, re-evaluated every 30 seconds. */
+    /** Active bedtime/study lock, re-evaluated every minute. */
     val lockState: StateFlow<ChildLockState?> =
         combine(ruleConfig, minuteTicker) { config, now ->
             config.activeLock(ChildSafetyChecks.minuteOfDay(now))
@@ -376,8 +376,17 @@ class ChildViewModel @Inject constructor(
                 }
             }
             while (true) {
-                delay(60_000L)
-                runSafetyChecks(force = false)
+                // Battery (v1.4.2): the 1-minute loop only runs while
+                // the Child UI is actually foreground. In the background
+                // GuardianService's throttled loop (5 min screen-on /
+                // 15 min screen-off) covers the same checks — running
+                // both around the clock was pure drain.
+                if (ChildCommandBridge.uiForeground) {
+                    delay(60_000L)
+                    runSafetyChecks(force = false)
+                } else {
+                    delay(5 * 60_000L)
+                }
             }
         }
     }
@@ -568,7 +577,7 @@ class ChildViewModel @Inject constructor(
 
     /**
      * Publishes device status + launcher app list so the parent dashboard is
-     * live. Throttled to once per 5 minutes unless [force] (pairing, sign-in,
+     * live. Throttled to once per 15 minutes unless [force] (pairing, sign-in,
      * explicit sync request) to avoid burning Firestore quota on every refresh.
      */
     private suspend fun currentToggles(): Map<String, Boolean> = mapOf(
@@ -608,7 +617,7 @@ class ChildViewModel @Inject constructor(
     private suspend fun publishStatusAndApps(force: Boolean) {
         if (!isSignedIn) return
         val now = System.currentTimeMillis()
-        if (!force && now - lastPublishMillis < 5 * 60 * 1000L) return
+        if (!force && now - lastPublishMillis < 15 * 60 * 1000L) return
         lastPublishMillis = now
         try {
             publishStatusOnly()
@@ -633,6 +642,20 @@ class ChildViewModel @Inject constructor(
                 repository.publishChecklist(deviceId, items)
             }
             onDone(items)
+        }
+    }
+
+    /**
+     * Manual battery-optimization confirmation (v1.4.2): Realme/Oppo
+     * hide the Android whitelist, so after "No restrictions" +
+     * Background autostart ON the system check still reads false.
+     * Stored in prefs, counts as done, and syncs to the parent with an
+     * honest "confirmed by you" flag.
+     */
+    fun confirmBatteryOptimization() {
+        viewModelScope.launch {
+            repository.preferences.setBatteryOptConfirmed(true)
+            refreshChecklist()
         }
     }
 

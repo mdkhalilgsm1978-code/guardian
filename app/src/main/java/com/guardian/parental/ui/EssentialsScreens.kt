@@ -322,7 +322,13 @@ fun ChecklistTicks(items: Map<String, Boolean>?, updatedAtMillis: Long) {
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                title,
+                if (key == ChecklistKeys.BATTERY_OPTIMIZATION && ok &&
+                    items[ChecklistKeys.BATTERY_OPTIMIZATION_CONFIRMED] == true
+                ) {
+                    "$title (confirmed on child phone)"
+                } else {
+                    title
+                },
                 color = if (ok) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall

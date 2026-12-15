@@ -163,6 +163,26 @@ class LocationProvider(private val context: Context) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
+    /**
+     * Battery-friendly variant for periodic history/geofence checks
+     * (v1.4.2): a recent cached fix is reused instead of powering up
+     * location hardware every cycle. Parent-requested location still
+     * uses [currentLocation] for a fresh fix.
+     */
+    suspend fun recentOrCurrentLocation(maxAgeMillis: Long): SharedLocation? {
+        if (!hasPermission()) return null
+        val cached = lastKnown()
+        if (cached != null &&
+            System.currentTimeMillis() - cached.time <= maxAgeMillis
+        ) {
+            return SharedLocation(
+                cached.latitude, cached.longitude, cached.accuracy,
+                System.currentTimeMillis()
+            )
+        }
+        return currentLocation()
+    }
+
     suspend fun currentLocation(): SharedLocation? {
         if (!hasPermission()) return null
         val client = LocationServices.getFusedLocationProviderClient(context)

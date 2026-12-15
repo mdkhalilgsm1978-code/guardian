@@ -99,6 +99,14 @@ class GuardianPreferences(private val context: Context) {
         val LATEST_APK_URL = stringPreferencesKey("latest_apk_url")
         val LATEST_RELEASE_URL = stringPreferencesKey("latest_release_url")
         val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
+        // v1.4.2: user manually confirmed battery-optimization exemption
+        // (Realme/Oppo hide the Android whitelist, so the system check
+        // stays false even after "No restrictions" + autostart ON).
+        val BATTERY_OPT_CONFIRMED = booleanPreferencesKey("battery_opt_confirmed")
+        // Hash+time of last synced-apps publish, so the up-to-200-doc
+        // app-list upload only repeats when the list actually changes.
+        val SYNCED_APPS_HASH = stringPreferencesKey("synced_apps_hash")
+        val SYNCED_APPS_AT = longPreferencesKey("synced_apps_at_millis")
     }
 
     val darkMode: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.DARK_MODE] ?: true }
@@ -237,6 +245,12 @@ class GuardianPreferences(private val context: Context) {
         context.guardianDataStore.data.map { it[Keys.LATEST_RELEASE_URL] }
     val dismissedUpdateTag: Flow<String?> =
         context.guardianDataStore.data.map { it[Keys.DISMISSED_UPDATE_TAG] }
+    val batteryOptConfirmed: Flow<Boolean> =
+        context.guardianDataStore.data.map { it[Keys.BATTERY_OPT_CONFIRMED] ?: false }
+    val syncedAppsHash: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.SYNCED_APPS_HASH] }
+    val syncedAppsAtMillis: Flow<Long> =
+        context.guardianDataStore.data.map { it[Keys.SYNCED_APPS_AT] ?: 0L }
 
     suspend fun setDarkMode(value: Boolean) = edit {
         it[Keys.DARK_MODE] = value
@@ -270,6 +284,12 @@ class GuardianPreferences(private val context: Context) {
     suspend fun setLocationHistoryEnabled(value: Boolean) =
         edit { it[Keys.LOCATION_HISTORY_ENABLED] = value }
     suspend fun setFilterVpnEnabled(value: Boolean) = edit { it[Keys.FILTER_VPN_ENABLED] = value }
+    suspend fun setBatteryOptConfirmed(value: Boolean) =
+        edit { it[Keys.BATTERY_OPT_CONFIRMED] = value }
+    suspend fun setSyncedAppsMark(hash: String, atMillis: Long) = edit {
+        it[Keys.SYNCED_APPS_HASH] = hash
+        it[Keys.SYNCED_APPS_AT] = atMillis
+    }
     suspend fun setCloudSyncEnabled(value: Boolean) = edit { it[Keys.CLOUD_SYNC] = value }
     suspend fun setLocationSharingEnabled(value: Boolean) = edit { it[Keys.LOCATION_SHARING] = value }
     suspend fun setSession(email: String?, name: String?) = edit {

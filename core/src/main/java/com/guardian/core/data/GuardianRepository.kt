@@ -1403,6 +1403,23 @@ class GuardianRepository(
         if (role == "CHILD") startChildLinkListener()
         commandHandler = onRemoteCommand
         val regs = mutableListOf<ListenerRegistration>()
+        // Battery (v1.4.2): collections only the PARENT reads are not
+        // listened to on the child phone. Before this the child kept
+        // live listeners on ~10 whole collections — including
+        // gallery_items (base64 thumbnails), sharing_sessions (base64
+        // screen frames) and its own device_status echo — so every
+        // change anywhere re-delivered every document to the child and
+        // woke the radio/CPU around the clock. The child keeps only
+        // what it acts on: commands (instant), calls, messages,
+        // notifications and safety_rules. Local Room copies of gallery/
+        // synced-apps are written by the publish functions themselves.
+        fun listenParentOnly(
+            collection: String,
+            onDocs: (List<Pair<String, Map<String, Any?>>>) -> Unit
+        ): ListenerRegistration? {
+            if (role != "PARENT") return null
+            return firebase.listenOwned(collection, onDocs)
+        }
 
         if (role == "PARENT") {
             // Auto-approve pairing requests addressed to this parent.
@@ -1583,7 +1600,7 @@ class GuardianRepository(
             }
         }?.let { regs += it }
 
-        firebase.listenOwned("location_shares") { docs ->
+        listenParentOnly("location_shares") { docs ->
             syncScope.launch {
                 docs.forEach { (remoteId, data) ->
                     if (database.locationDao().countByRemoteId(remoteId) == 0) {
@@ -1602,7 +1619,7 @@ class GuardianRepository(
             }
         }?.let { regs += it }
 
-        firebase.listenOwned("device_status") { docs ->
+        listenParentOnly("device_status") { docs ->
             syncScope.launch {
                 docs.forEach { (remoteId, data) ->
                     (data["toggles"] as? Map<*, *>)?.let { raw ->
@@ -1651,7 +1668,7 @@ class GuardianRepository(
             }
         }?.let { regs += it }
 
-        firebase.listenOwned("gallery_items") { docs ->
+        listenParentOnly("gallery_items") { docs ->
             syncScope.launch {
                 if (docs.isNotEmpty()) {
                     database.galleryDao().upsertAll(docs.map { (remoteId, data) ->
@@ -1673,7 +1690,7 @@ class GuardianRepository(
             }
         }?.let { regs += it }
 
-        firebase.listenOwned("synced_apps") { docs ->
+        listenParentOnly("synced_apps") { docs ->
             syncScope.launch {
                 if (docs.isNotEmpty()) {
                     database.syncedAppDao().upsertAll(docs.map { (_, data) ->
@@ -1688,7 +1705,7 @@ class GuardianRepository(
             }
         }?.let { regs += it }
 
-        firebase.listenOwned("sharing_sessions") { docs ->
+        listenParentOnly("sharing_sessions") { docs ->
             val latest = docs.maxByOrNull { it.second.long("updatedAtMillis") }
             _sharingFrame.value = latest?.let { (_, data) ->
                 SharingFrame(
@@ -1858,10 +1875,25 @@ class GuardianRepository(
         )
     }
 
-    /** Child publishes its launcher app list (capped) for parent "Open app". */
+    /**
+     * Child publishes its launcher app list (capped) for parent
+     * "Open app". Battery (v1.4.2): this is up to 200 individual
+     * Firestore document writes, so it now only uploads when the list
+     * actually changed (hash in prefs) or once a day as a refresh —
+     * before, every status publish re-uploaded the whole list.
+     */
     suspend fun publishSyncedApps(deviceId: String, apps: List<Pair<String, String>>) {
         val now = System.currentTimeMillis()
-        apps.take(200).forEach { (packageName, label) ->
+        val capped = apps.take(200)
+        val hash = (deviceId + "|" + capped.joinToString(",") { it.first + "=" + it.second })
+            .hashCode().toString()
+        val unchanged = preferences.syncedAppsHash.first() == hash &&
+            now - preferences.syncedAppsAtMillis.first() < 24 * 60 * 60 * 1000L
+        database.syncedAppDao().upsertAll(
+            capped.map { SyncedApp(it.first, it.second, deviceId, now) }
+        )
+        if (unchanged) return
+        capped.forEach { (packageName, label) ->
             firebase.pushDocument(
                 "synced_apps", (deviceId + "_" + packageName).replace('.', '_')
                     .replace('/', '_'),
@@ -1874,9 +1906,7 @@ class GuardianRepository(
                 )
             )
         }
-        database.syncedAppDao().upsertAll(
-            apps.take(200).map { SyncedApp(it.first, it.second, deviceId, now) }
-        )
+        preferences.setSyncedAppsMark(hash, now)
     }
 
     /** Child publishes gallery metadata + thumbnails (originals stay on device). */
@@ -1910,8 +1940,14 @@ class GuardianRepository(
      * device_status doc (merge write, so status/FCM fields survive).
      * Best-effort: before pairing there is nowhere to publish yet.
      */
+    private var lastPublishedChecklist: Pair<String, Map<String, Boolean>>? = null
+
     suspend fun publishChecklist(deviceId: String, items: Map<String, Boolean>) {
         if (deviceId.isBlank() || !firebase.isConfigured) return
+        // Battery (v1.4.2): identical ticks are not re-written (the
+        // checklist screen re-evaluates on every resume; each write
+        // woke both phones' listeners).
+        if (lastPublishedChecklist == deviceId to items) return
         if (firebase.currentUid() == null) return
         // Never create device_status under the child's anonymous uid:
         // rules forbid changing ownerUid later, which would break all
@@ -1920,6 +1956,7 @@ class GuardianRepository(
             firebase.pairedOwnerUid() == null &&
             firebase.currentEmail() == null
         ) return
+        lastPublishedChecklist = deviceId to items
         firebase.updateDocument(
             "device_status", deviceId,
             mapOf(

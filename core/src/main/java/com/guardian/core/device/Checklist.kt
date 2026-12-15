@@ -14,6 +14,11 @@ object ChecklistKeys {
     const val MICROPHONE = "microphone"
     const val MEDIA = "media"
     const val BATTERY_OPTIMIZATION = "batteryOptimization"
+    /** Extra synced flag (not a checklist row): battery item was
+     *  confirmed manually because the OEM hides the Android whitelist
+     *  (Realme/Oppo "No restrictions" + autostart). Parent UI labels it
+     *  honestly as "confirmed by you", never as a system-verified tick. */
+    const val BATTERY_OPTIMIZATION_CONFIRMED = "batteryOptimizationConfirmed"
     const val BACKGROUND_CONNECTION = "backgroundConnection"
     const val FILTER_VPN = "filterVpn"
     const val DEVICE_ADMIN = "deviceAdmin"
@@ -46,7 +51,10 @@ object ChecklistKeys {
         ),
         Triple(
             BATTERY_OPTIMIZATION, "Battery optimization off",
-            "Lets requests arrive with the screen off."
+            "Lets requests arrive with the screen off. On Realme/Oppo: " +
+                "choose No restrictions for Guardian and turn Background " +
+                "autostart ON — if this tick still does not appear, tap " +
+                "\"I did this\" to confirm it yourself."
         ),
         Triple(
             BACKGROUND_CONNECTION, "Background connection on",
