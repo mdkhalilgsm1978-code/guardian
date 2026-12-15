@@ -1,0 +1,27 @@
+name: Bootstrap
+
+on:
+  push:
+    paths:
+      - guardian-src.zip
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip and commit
+        run: |
+          unzip -o guardian-src.zip
+          rm guardian-src.zip .github/workflows/bootstrap.yml .github/workflows/android.yml
+          cp app-parent/google-services.json app/
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git add -f app/google-services.json
+          git commit -m "Guardian v1.4.2: battery checklist Realme fix, battery drain cuts"
+          git push
