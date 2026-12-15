@@ -33,9 +33,7 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Sync
@@ -70,7 +68,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guardian.core.data.PairedDevice
 import com.guardian.core.designsystem.ConfirmationDialog
 import com.guardian.core.designsystem.DeviceConnectionStatus
-import com.guardian.core.designsystem.EmptyState
 import com.guardian.core.designsystem.GuardianColors
 import com.guardian.core.designsystem.GuardianLogo
 import com.guardian.core.designsystem.PremiumButton
@@ -105,6 +102,8 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
     val rules by viewModel.safetyRules.collectAsStateWithLifecycle()
     val latestLocation by viewModel.latestLocation.collectAsStateWithLifecycle()
     val sessionName by viewModel.sessionName.collectAsStateWithLifecycle()
+    val parentPhoto by viewModel.parentProfilePhoto.collectAsStateWithLifecycle()
+    val childProfiles by viewModel.childProfiles.collectAsStateWithLifecycle()
     val dailyLimit by viewModel.dailyLimitMinutes.collectAsStateWithLifecycle()
     val remoteToggles by viewModel.remoteToggles.collectAsStateWithLifecycle()
 
@@ -127,43 +126,43 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
 
     Column(
         Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header: logo, greeting, bell with unread badge, avatar, settings.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            GuardianLogo(sizeDp = 44)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    greetingForHour(lang) +
-                        if (!sessionName.isNullOrBlank()) ", $sessionName" else "",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    tr(lang, "dashboard_subtitle", "Parent", "প্যারেন্ট"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            IconButton(onClick = { navigate(Routes.NOTIFICATIONS) }) {
-                BadgedBox(badge = {
-                    if (unread > 0) {
-                        Badge(containerColor = GuardianBlue, contentColor = Color.White) {
-                            Text(unread.toString())
+        // Header: logo + bell/avatar row, then the parent name on
+        // its own full line, greeting below it.
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GuardianLogo(sizeDp = 44)
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { navigate(Routes.NOTIFICATIONS) }) {
+                    BadgedBox(badge = {
+                        if (unread > 0) {
+                            Badge(containerColor = GuardianBlue, contentColor = Color.White) {
+                                Text(unread.toString())
+                            }
                         }
+                    }) {
+                        Icon(Icons.Rounded.Notifications, contentDescription = "Notifications")
                     }
-                }) {
-                    Icon(Icons.Rounded.Notifications, contentDescription = "Notifications")
+                }
+                Box(Modifier.clickable { navigate(Routes.PROFILE) }) {
+                    ProfileAvatar(sessionName, parentPhoto, sizeDp = 40)
                 }
             }
-            Box(Modifier.clickable { navigate(Routes.PROFILE) }) {
-                GAvatar(sessionName, sizeDp = 40)
-            }
-            IconButton(onClick = { navigate(Routes.PROFILE) }) {
-                Icon(Icons.Rounded.Settings, contentDescription = "Settings")
-            }
+            Text(
+                sessionName?.takeIf { it.isNotBlank() } ?: "Parent",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                greetingForHour(lang),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         StatusMessageCard(viewModel)
@@ -173,9 +172,8 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
 
         // Connected child device.
         GSectionHeader(
-            tr(lang, "connected_child_device", "Connected Child Device", "সংযুক্ত শিশুর ডিভাইস"),
-            tr(lang, "nav_devices", "Devices", "ডিভাইস")
-        ) { navigate(Routes.DEVICES) }
+            tr(lang, "connected_child_device", "Connected Child Device", "সংযুক্ত শিশুর ডিভাইস")
+        )
         if (enrolled == null) {
             SectionCard {
                 Text("No device connected", fontWeight = FontWeight.Bold,
@@ -196,7 +194,17 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
             ) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
+                        val childProfile = childProfiles[enrolled.deviceId]
+                        if (childProfile != null &&
+                            (childProfile.first.isNotBlank() ||
+                                childProfile.second.isNotBlank())
+                        ) {
+                            ProfileAvatar(
+                                childProfile.first.ifBlank { enrolled.deviceName },
+                                childProfile.second.ifBlank { null },
+                                sizeDp = 54
+                            )
+                        } else Box(
                             Modifier.size(54.dp).background(
                                 Brush.linearGradient(listOf(GuardianBlue, GuardianColors.Accent)),
                                 RoundedCornerShape(16.dp)
@@ -208,7 +216,11 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                         }
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(enrolled.deviceName, fontWeight = FontWeight.Bold,
+                            Text(
+                                childProfiles[enrolled.deviceId]?.first
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: enrolled.deviceName,
+                                fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
@@ -312,9 +324,8 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
 
         // Activity overview.
         GSectionHeader(
-            tr(lang, "activity_overview", "Activity Overview", "কার্যকলাপের সারসংক্ষেপ"),
-            tr(lang, "nav_reports", "Reports", "রিপোর্ট")
-        ) { navigate(Routes.REPORTS) }
+            tr(lang, "activity_overview", "Activity Overview", "কার্যকলাপের সারসংক্ষেপ")
+        )
         SectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -388,9 +399,8 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
 
         // Recent alerts.
         GSectionHeader(
-            tr(lang, "recent_alerts", "Recent Alerts", "সাম্প্রতিক সতর্কতা"),
-            tr(lang, "nav_notifications", "Notifications", "নোটিফিকেশন")
-        ) { navigate(Routes.NOTIFICATIONS) }
+            tr(lang, "recent_alerts", "Recent Alerts", "সাম্প্রতিক সতর্কতা")
+        )
         if (alerts.isEmpty()) {
             SectionCard {
                 Text("No alerts", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -443,15 +453,16 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                 GToolItem("Vault", Icons.Rounded.Lock, GuardianColors.Accent) { navigate(Routes.VAULT) }
                 GToolItem("Rewards", Icons.Rounded.CardGiftcard, GuardianColors.Warning) { navigate(Routes.REWARDS) }
                 GToolItem("Filter", Icons.Rounded.FilterAlt, GuardianColors.Danger) { navigate(Routes.FILTER) }
-                GToolItem("Pair", Icons.Rounded.Link, GuardianColors.SecondaryAccent) { navigate(Routes.PAIR) }
+                if (enrolled != null) {
+                    GToolItem("Pair", Icons.Rounded.Link, GuardianColors.SecondaryAccent) { navigate(Routes.PAIR) }
+                }
             }
         }
 
         // Quick actions: disabled until a connected device is online.
         GSectionHeader("Quick actions")
-        if (enrolled == null || !online) {
-            DeviceGateCard(viewModel) { navigate(Routes.PAIR) }
-            Spacer(Modifier.height(12.dp))
+        if (enrolled != null && !online) {
+            DeviceGateCard(viewModel)
         }
         SectionCard {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -476,16 +487,10 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SecondaryButton(
-                    "Video", { cameraChoice = "video" },
-                    Modifier.weight(1f), enabled = online
-                )
-                SecondaryButton(
-                    "Gallery", { navigate(Routes.GALLERY) },
-                    Modifier.weight(1f), enabled = online
-                )
-            }
+            SecondaryButton(
+                "Video", { cameraChoice = "video" },
+                Modifier.fillMaxWidth(), enabled = online
+            )
         }
 
         // Remote features (read-only). No device connected: all unknown.
@@ -535,14 +540,6 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
             }
         }
 
-        GQuickCard(
-            title = "Connection",
-            subtitle = if (enrolled == null) "Not connected"
-            else if (online) "Online" else "Offline",
-            icon = Icons.Rounded.Refresh,
-            color = GuardianColors.SecondaryAccent,
-            modifier = Modifier.fillMaxWidth()
-        ) { navigate(Routes.CONNECTION) }
         Spacer(Modifier.height(8.dp))
     }
 
@@ -588,6 +585,7 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
     val devices by viewModel.devices.collectAsStateWithLifecycle()
     val activeId by viewModel.activeDeviceId.collectAsStateWithLifecycle()
     val checklists by viewModel.deviceChecklists.collectAsStateWithLifecycle()
+    val childProfiles by viewModel.childProfiles.collectAsStateWithLifecycle()
     val hiddenCount by viewModel.hiddenDeviceCount.collectAsStateWithLifecycle()
     var deviceToUnlink by remember { mutableStateOf<PairedDevice?>(null) }
     var deviceToRevoke by remember { mutableStateOf<PairedDevice?>(null) }
@@ -595,7 +593,43 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
     val paired = devices.filter { it.paired && !it.revoked }
     val active = paired.firstOrNull { it.deviceId == activeId } ?: paired.firstOrNull()
 
-    Column(
+    if (devices.isEmpty()) {
+        // Clean empty state: one centered Pair button, nothing else.
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Devices, contentDescription = null, tint = GuardianBlue)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    tr(lang, "connected_devices", "Connected Devices", "সংযুক্ত ডিভাইস"),
+                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold
+                )
+            }
+            StatusMessageCard(viewModel)
+            Box(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PremiumButton(
+                        text = tr(lang, "pair_new_device", "Pair New Device", "নতুন ডিভাইস পেয়ার করুন"),
+                        onClick = { navigate(Routes.PAIR) },
+                        modifier = Modifier.width(260.dp),
+                        icon = Icons.Rounded.Link
+                    )
+                    if (hiddenCount > 0) {
+                        SecondaryButton(
+                            text = "Clean old devices ($hiddenCount)",
+                            onClick = { viewModel.cleanOldDevices() },
+                            modifier = Modifier.width(260.dp)
+                        )
+                    }
+                }
+            }
+        }
+    } else Column(
         Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -621,10 +655,7 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        if (devices.isEmpty()) {
-            EmptyState("No device connected")
-        } else {
-            devices.forEach { device ->
+        devices.forEach { device ->
                 val isActive = active?.deviceId == device.deviceId && !device.revoked
                 val online = isDeviceOnline(device)
                 Card(
@@ -640,7 +671,17 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
+                            val childProfile = childProfiles[device.deviceId]
+                            if (childProfile != null &&
+                                (childProfile.first.isNotBlank() ||
+                                    childProfile.second.isNotBlank())
+                            ) {
+                                ProfileAvatar(
+                                    childProfile.first.ifBlank { device.deviceName },
+                                    childProfile.second.ifBlank { null },
+                                    sizeDp = 50
+                                )
+                            } else Box(
                                 Modifier.size(50.dp).background(
                                     Brush.linearGradient(listOf(GuardianBlue, GuardianColors.Accent)),
                                     RoundedCornerShape(14.dp)
@@ -652,7 +693,11 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(device.deviceName, fontWeight = FontWeight.Bold,
+                                Text(
+                                    childProfiles[device.deviceId]?.first
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: device.deviceName,
+                                    fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
@@ -715,24 +760,14 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                                 updatedAtMillis = checklist?.updatedAtMillis ?: 0L
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SecondaryButton(
-                                text = "View Details",
-                                onClick = {
-                                    if (!device.revoked) viewModel.setActiveDevice(device.deviceId)
-                                    navigate(Routes.DEVICE_OVERVIEW)
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                            SecondaryButton(
-                                text = "Remote",
-                                onClick = {
-                                    if (!device.revoked) viewModel.setActiveDevice(device.deviceId)
-                                    navigate(Routes.COMMANDS)
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        SecondaryButton(
+                            text = "View Details",
+                            onClick = {
+                                if (!device.revoked) viewModel.setActiveDevice(device.deviceId)
+                                navigate(Routes.DEVICE_OVERVIEW)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { deviceToRevoke = device }) {
                                 Text("Revoke access")
@@ -744,32 +779,6 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                     }
                 }
             }
-        }
-
-        if (active != null) {
-            GSectionHeader(active.deviceName)
-            SectionCard {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    GToolItem("Commands", Icons.Rounded.Shield, GuardianColors.Accent) { navigate(Routes.COMMANDS) }
-                    GToolItem("Call", Icons.Rounded.Call, GuardianColors.Success) { navigate(Routes.CALL) }
-                    GToolItem("Screen Share", Icons.Rounded.Visibility, GuardianColors.Warning) { navigate(Routes.SCREEN_SHARE) }
-                    GToolItem("Gallery", Icons.Rounded.PhotoLibrary, GuardianColors.SecondaryAccent) { navigate(Routes.GALLERY) }
-                    GToolItem("Messages", Icons.Rounded.Send, GuardianBlue) { navigate(Routes.MESSAGES) }
-                    GToolItem("Location", Icons.Rounded.LocationOn, GuardianColors.Danger) { navigate(Routes.LOCATION) }
-                    GToolItem("Internet", Icons.Rounded.Wifi, GuardianColors.Success) { navigate(Routes.INTERNET) }
-                    GToolItem("Rewards", Icons.Rounded.CardGiftcard, GuardianColors.Warning) { navigate(Routes.REWARDS) }
-                }
-            }
-        }
-
-        SecondaryButton(
-            text = "Connection",
-            onClick = { navigate(Routes.CONNECTION) },
-            modifier = Modifier.fillMaxWidth()
-        )
         Spacer(Modifier.height(8.dp))
     }
 

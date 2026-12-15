@@ -226,6 +226,12 @@ interface GalleryDao {
     @Query("SELECT * FROM gallery_items ORDER BY dateAddedMillis DESC LIMIT 300")
     fun observeAll(): Flow<List<GalleryItem>>
 
+    @Query("SELECT * FROM gallery_items")
+    suspend fun getAll(): List<GalleryItem>
+
+    @Query("DELETE FROM gallery_items WHERE remoteId IN (:remoteIds)")
+    suspend fun deleteByRemoteIds(remoteIds: List<String>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<GalleryItem>)
 
@@ -241,9 +247,18 @@ interface SyncedAppDao {
     @Query("SELECT * FROM synced_apps ORDER BY label ASC")
     fun observeAll(): Flow<List<SyncedApp>>
 
+    @Query("SELECT * FROM synced_apps")
+    suspend fun getAll(): List<SyncedApp>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(apps: List<SyncedApp>)
 
     @Query("DELETE FROM synced_apps")
     suspend fun clear()
+
+    @Query("DELETE FROM synced_apps WHERE deviceId = :deviceId")
+    suspend fun deleteByDeviceId(deviceId: String)
+
+    @Query("DELETE FROM synced_apps WHERE packageName IN (:packageNames)")
+    suspend fun deleteByPackageNames(packageNames: List<String>)
 }

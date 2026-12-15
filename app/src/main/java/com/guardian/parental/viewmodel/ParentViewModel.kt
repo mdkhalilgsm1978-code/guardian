@@ -30,6 +30,7 @@ import com.guardian.core.data.DeviceChecklist
 import com.guardian.core.security.PasswordHasher
 import com.guardian.core.security.PinManager
 import com.guardian.core.update.UpdateChecker
+import com.guardian.core.update.UpdateRateLimitException
 import com.guardian.core.update.UpdateInfo
 import com.guardian.core.sync.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -92,6 +93,10 @@ class ParentViewModel @Inject constructor(
      * every history/pending flow immediately, so cleared rows (pending
      * included) never linger while the repository delete lands.
      */
+    /** Folder thumbnail cache (evicted on unlink / device switch). */
+    private val thumbnailCache =
+        android.util.LruCache<String, android.graphics.Bitmap>(48)
+
     private val _clearedCommandKeys = MutableStateFlow<Set<String>>(emptySet())
     private fun commandKey(command: RemoteCommand): String =
         command.remoteId.ifBlank { "local:${command.id}" }
@@ -100,9 +105,35 @@ class ParentViewModel @Inject constructor(
         repository.commands, _clearedCommandKeys
     ) { list, cleared -> list.filter { commandKey(it) !in cleared } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    /** Folder/Gallery view of commands (media results survive history cleanup). */
-    val folderCommands = repository.folderCommands
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    /**
+     * The paired device Folder/Gallery/Apps belong to: the selected
+     * active device when it is paired, else the first paired device,
+     * else null. Built from the repository flows (not the StateFlows
+     * below, whose initial empty values would read as "no device"
+     * before Room/DataStore first emit). "Connected" here means
+     * paired and not revoked — a paired-but-offline device keeps its
+     * Folder/Gallery/Apps; only having no paired device at all
+     * empties them.
+     */
+    private val activePairedDeviceId = combine(
+        repository.devices, repository.preferences.activeDeviceId
+    ) { list, active ->
+        val paired = list.filter { it.paired && !it.revoked }
+        paired.firstOrNull { it.deviceId == active }?.deviceId
+            ?: paired.firstOrNull()?.deviceId
+    }
+
+    /**
+     * Folder/Gallery view of commands (media results survive history
+     * cleanup), gated to the active paired device: empty when no
+     * device is paired, never another device's results.
+     */
+    val folderCommands: StateFlow<List<RemoteCommand>> = combine(
+        repository.folderCommands, activePairedDeviceId
+    ) { list, activeId ->
+        if (activeId == null) emptyList()
+        else list.filter { it.deviceId == activeId }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val sharedFiles = repository.sharedFiles.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val safetyRules = repository.safetyRules.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val latestLocation = repository.latestLocation.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -110,10 +141,20 @@ class ParentViewModel @Inject constructor(
     val pendingSyncCount = repository.pendingSyncCount.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
     val messages = repository.messages(GuardianRepository.DEFAULT_CONVERSATION)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val galleryItems = repository.galleryItems
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList<GalleryItem>())
-    val syncedApps = repository.syncedApps
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList<SyncedApp>())
+    /** Child gallery index, active paired device only (empty if none). */
+    val galleryItems: StateFlow<List<GalleryItem>> = combine(
+        repository.galleryItems, activePairedDeviceId
+    ) { list, activeId ->
+        if (activeId == null) emptyList()
+        else list.filter { it.deviceId == activeId }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    /** Synced child apps, active paired device only (empty if none). */
+    val syncedApps: StateFlow<List<SyncedApp>> = combine(
+        repository.syncedApps, activePairedDeviceId
+    ) { list, activeId ->
+        if (activeId == null) emptyList()
+        else list.filter { it.deviceId == activeId }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val sharingFrame: StateFlow<SharingFrame?> = repository.sharingFrame
     val incomingCall: StateFlow<CallSignal?> = repository.incomingCall
     /**
@@ -128,8 +169,16 @@ class ParentViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     // ---- Folder: every received screenshot/photo/video/voice/gallery file ----
-    val folderLoading: StateFlow<Boolean> = repository.folderLoading
-    val folderError: StateFlow<String?> = repository.folderError
+    /** No paired device => no loading spinner, Folder is simply empty. */
+    val folderLoading: StateFlow<Boolean> = combine(
+        repository.folderLoading, activePairedDeviceId
+    ) { loading, activeId -> loading && activeId != null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    /** No paired device => no Folder error banner either. */
+    val folderError: StateFlow<String?> = combine(
+        repository.folderError, activePairedDeviceId
+    ) { error, activeId -> if (activeId == null) null else error }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /**
      * Completed file_transfers (ownerUid == parent) merged with media
@@ -139,17 +188,26 @@ class ParentViewModel @Inject constructor(
     val folderEntries: StateFlow<List<FolderEntry>> = combine(
         repository.folderMedia,
         repository.folderCommands,
-        repository.preferences.hiddenFolderIds
-    ) { transfers, commandList, hiddenIds ->
-        mergeFolderEntries(transfers, commandList, hiddenIds)
+        repository.preferences.hiddenFolderIds,
+        activePairedDeviceId
+    ) { transfers, commandList, hiddenIds, activeId ->
+        // Strictly the active paired device's files: no paired device
+        // => completely empty, a new device never sees the old one's
+        // files, and legacy blank-deviceId entries (whose command
+        // merge could not attribute them) stay hidden.
+        if (activeId == null) emptyList()
+        else mergeFolderEntries(transfers, commandList, hiddenIds)
+            .filter { it.deviceId == activeId }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Failed media commands, shown in the Folder with their error. */
     val failedMediaCommands: StateFlow<List<RemoteCommand>> = combine(
-        repository.folderCommands, _clearedCommandKeys
-    ) { list, cleared ->
-        list.filter {
-            it.type in MEDIA_COMMAND_TYPES && it.status == "Failed" &&
+        repository.folderCommands, _clearedCommandKeys, activePairedDeviceId
+    ) { list, cleared, activeId ->
+        if (activeId == null) emptyList()
+        else list.filter {
+            it.deviceId == activeId &&
+                it.type in MEDIA_COMMAND_TYPES && it.status == "Failed" &&
                 commandKey(it) !in cleared
         }.sortedByDescending { it.updatedAtMillis }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -162,15 +220,18 @@ class ParentViewModel @Inject constructor(
     val pendingMediaCommands: StateFlow<List<RemoteCommand>> = combine(
         repository.folderCommands,
         _clearedCommandKeys,
+        activePairedDeviceId,
         flow {
             while (true) {
                 emit(System.currentTimeMillis())
                 delay(1_000)
             }
         }
-    ) { list, cleared, now ->
-        list.filter {
-            it.type in MEDIA_COMMAND_TYPES &&
+    ) { list, cleared, activeId, now ->
+        if (activeId == null) emptyList()
+        else list.filter {
+            it.deviceId == activeId &&
+                it.type in MEDIA_COMMAND_TYPES &&
                 (it.status == "Pending" || it.status == "Processing") &&
                 commandKey(it) !in cleared &&
                 now - it.createdAtMillis in 0 until PENDING_EXPIRY_MILLIS
@@ -185,6 +246,12 @@ class ParentViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val sessionName = repository.preferences.sessionName
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** Own profile photo (small base64 JPEG), editable in Profile. */
+    val parentProfilePhoto = repository.preferences.parentProfilePhoto
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** deviceId -> (child name, child photo base64), synced from child. */
+    val childProfiles = repository.preferences.syncedChildProfiles
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     val darkMode = repository.preferences.darkMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val cloudSyncEnabled = repository.preferences.cloudSyncEnabled
@@ -313,6 +380,13 @@ class ParentViewModel @Inject constructor(
     private val _emailVerificationMessage = MutableStateFlow<String?>(null)
     val emailVerificationMessage: StateFlow<String?> =
         _emailVerificationMessage.asStateFlow()
+    /**
+     * Verified state for Profile: true = verified (send button hidden),
+     * false = not verified, null = unknown / no cloud account.
+     * Refreshed on resume and by the Refresh button.
+     */
+    private val _emailVerified = MutableStateFlow<Boolean?>(null)
+    val emailVerified: StateFlow<Boolean?> = _emailVerified.asStateFlow()
 
     private val _pairingCode = MutableStateFlow<PairingManager.PairingCode?>(null)
     val pairingCode: StateFlow<PairingManager.PairingCode?> = _pairingCode.asStateFlow()
@@ -344,6 +418,22 @@ class ParentViewModel @Inject constructor(
 
     init {
         refreshDevice()
+        // Signed-out / Firebase-less: drop legacy Folder/Gallery/Apps
+        // cache of devices that are not locally paired (local only,
+        // recoverable from cloud). Signed in, the cloud device_pairs
+        // snapshot authorises the full orphan purge in the repository.
+        viewModelScope.launch { repository.purgeLegacyCacheIfNoLocalPair() }
+        // Folder thumbnails belong to one device: never carry them
+        // across an unlink / device switch.
+        viewModelScope.launch {
+            var previous: String? = null
+            var first = true
+            activePairedDeviceId.collect { activeId ->
+                if (!first && activeId != previous) thumbnailCache.evictAll()
+                first = false
+                previous = activeId
+            }
+        }
         // Active child must never stay on an offline duplicate when an
         // online/newer device exists (v1.4.1 duplicate cleanup).
         viewModelScope.launch {
@@ -392,6 +482,9 @@ class ParentViewModel @Inject constructor(
         // Existing session on app start: an unverified parent account
         // must not slip straight in via the splash screen.
         viewModelScope.launch {
+            _emailVerified.value = repository.firebase.isEmailVerified()
+            // Keep the child's copy of the parent name/photo current.
+            repository.publishParentProfile()
             val email = repository.firebase.currentEmail()
             if (!email.isNullOrBlank() &&
                 repository.firebase.isEmailVerified() == false
@@ -399,6 +492,7 @@ class ParentViewModel @Inject constructor(
                 // Reload first: the cached flag may be stale if they
                 // verified in their mail app since last launch.
                 val verified = repository.firebase.reloadEmailVerified().getOrNull()
+                if (verified != null) _emailVerified.value = verified
                 if (verified == false) {
                     _emailVerificationEmail.value = email
                     _emailVerificationMessage.value =
@@ -425,6 +519,7 @@ class ParentViewModel @Inject constructor(
     ) {
         repository.preferences.setSession(email, displayName)
         val cloudEmail = repository.firebase.currentEmail()
+        _emailVerified.value = repository.firebase.isEmailVerified()
         val unverified = cloudEmail.equals(email, ignoreCase = true) &&
             repository.firebase.isEmailVerified() == false
         if (unverified) {
@@ -438,6 +533,7 @@ class ParentViewModel @Inject constructor(
             _authMessage.value = null
         } else {
             _emailVerificationEmail.value = null
+            repository.publishParentProfile()
             repository.startLiveSync("PARENT")
             onSuccess()
         }
@@ -449,6 +545,7 @@ class ParentViewModel @Inject constructor(
             val result = repository.firebase.reloadEmailVerified()
             when {
                 result.getOrNull() == true -> {
+                    _emailVerified.value = true
                     _emailVerificationEmail.value = null
                     _emailVerificationMessage.value = null
                     _authMessage.value = null
@@ -457,13 +554,39 @@ class ParentViewModel @Inject constructor(
                 }
                 result.isFailure -> _emailVerificationMessage.value =
                     "Could not check yet"
-                else -> _emailVerificationMessage.value =
-                    "Not verified yet"
+                else -> {
+                    _emailVerified.value = false
+                    _emailVerificationMessage.value = "Not verified yet"
+                }
+            }
+        }
+    }
+
+    /**
+     * Refresh verified state (app resume + Refresh button). When the
+     * blocking gate is up and the email is now verified, the gate
+     * clears by itself; ParentApp then navigates Home.
+     */
+    fun refreshEmailVerification() {
+        if (repository.firebase.currentEmail().isNullOrBlank()) {
+            _emailVerified.value = repository.firebase.isEmailVerified()
+            return
+        }
+        viewModelScope.launch {
+            val verified = repository.firebase.reloadEmailVerified().getOrNull()
+                ?: return@launch
+            _emailVerified.value = verified
+            if (verified && _emailVerificationEmail.value != null) {
+                _emailVerificationEmail.value = null
+                _emailVerificationMessage.value = null
+                _authMessage.value = null
+                repository.startLiveSync("PARENT")
             }
         }
     }
 
     fun resendVerificationEmail() {
+        if (_emailVerified.value == true) return
         viewModelScope.launch {
             val email = _emailVerificationEmail.value ?: repository.firebase.currentEmail()
             val result = repository.firebase.sendEmailVerification()
@@ -642,12 +765,28 @@ class ParentViewModel @Inject constructor(
     }
 
     fun sendVerificationEmail() {
+        if (_emailVerified.value == true) {
+            _statusMessage.value = "Email verified"
+            return
+        }
         viewModelScope.launch {
             val result = repository.firebase.sendEmailVerification()
             _statusMessage.value = if (result.isSuccess) {
                 "Verification email sent."
             } else {
-                result.exceptionOrNull()?.message ?: "Could not send verification email."
+                "Could not send verification email."
+            }
+        }
+    }
+
+    /** Save own name + photo (Profile edit); syncs to the child phone. */
+    fun saveParentProfile(name: String, photoBase64: String?) {
+        viewModelScope.launch {
+            val result = repository.saveParentProfile(name, photoBase64)
+            _statusMessage.value = if (result.isSuccess) {
+                "Profile saved"
+            } else {
+                result.exceptionOrNull()?.message ?: "Could not save profile."
             }
         }
     }
@@ -764,13 +903,26 @@ class ParentViewModel @Inject constructor(
 
     /**
      * Automatic checks fail silently (banner simply stays hidden);
-     * manual checks report success/failure in [updateMessage].
+     * manual checks show only "Up to date" / "Update available"
+     * (rate limits stay silent — no raw codes or URLs, ever).
      */
     fun checkForUpdate(manual: Boolean) {
         if (_updateChecking.value) return
         _updateChecking.value = true
-        if (manual) _updateMessage.value = "Checking for updates…"
         viewModelScope.launch {
+            // Recent successful check: reuse it instead of hitting the
+            // API again (avoids rate limits from repeated taps).
+            val cached = _updateInfo.value
+            val lastCheck = repository.preferences.lastUpdateCheckMillis.first()
+            if (manual && cached != null &&
+                System.currentTimeMillis() - lastCheck < 15L * 60 * 1000
+            ) {
+                _updateChecking.value = false
+                _updateMessage.value = if (
+                    UpdateChecker.isNewer(cached.version, appVersionName)
+                ) "Update available" else "Up to date"
+                return@launch
+            }
             val result = UpdateChecker.fetchLatest()
             _updateChecking.value = false
             result.onSuccess { info ->
@@ -781,17 +933,15 @@ class ParentViewModel @Inject constructor(
                 if (manual) {
                     _updateMessage.value = if (
                         UpdateChecker.isNewer(info.version, appVersionName)
-                    ) {
-                        "Guardian ${info.tag} is available (you have " +
-                            "v$appVersionName). Tap Download to get Guardian.apk."
-                    } else {
-                        "Guardian is up to date (v$appVersionName)."
-                    }
+                    ) "Update available" else "Up to date"
                 }
             }.onFailure { error ->
+                // Rate limit: silent. Other failures: one short line.
+                // Never a raw HTTP code or URL.
                 if (manual) {
-                    _updateMessage.value = error.message
-                        ?: "Could not check for updates."
+                    _updateMessage.value =
+                        if (error is UpdateRateLimitException) null
+                        else "Could not check for updates."
                 }
             }
         }
@@ -837,6 +987,7 @@ class ParentViewModel @Inject constructor(
         viewModelScope.launch {
             _emailVerificationEmail.value = null
             _emailVerificationMessage.value = null
+            _emailVerified.value = null
             callEngine.endCall()
             callEngine.reset()
             repository.stopLiveSync()
@@ -1167,9 +1318,6 @@ class ParentViewModel @Inject constructor(
         repository.loadMediaBitmap(reference)
 
     // ---- Folder actions ----
-
-    private val thumbnailCache =
-        android.util.LruCache<String, android.graphics.Bitmap>(48)
 
     /** Downsampled Folder thumbnail, cached by reference. */
     suspend fun loadFolderThumbnail(reference: String): android.graphics.Bitmap? {

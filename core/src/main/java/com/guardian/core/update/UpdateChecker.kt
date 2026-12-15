@@ -18,9 +18,13 @@ data class UpdateInfo(
  * No token, no account, nothing about the user is sent beyond the
  * request itself. Parsing is deliberately regex-based (no JSON library
  * dependency) and only reads tag_name / html_url / the Guardian.apk
- * asset URL. Failures return a failure Result; automatic checks fail
- * silently in the UI, manual checks show the message.
+ * asset URL. Failures return a failure Result with a short, user-safe
+ * message only — never a raw HTTP code or URL. Rate limits (403/429)
+ * fail as [UpdateRateLimitException] so the UI can stay silent.
  */
+/** GitHub rate limit (403/429): callers stay silent, never show it. */
+class UpdateRateLimitException : IllegalStateException("rate limited")
+
 object UpdateChecker {
     const val LATEST_RELEASE_API =
         "https://api.github.com/repos/mdkhalilgsm1978-code/guardian/releases/latest"
@@ -90,26 +94,23 @@ object UpdateChecker {
                 setRequestProperty("User-Agent", "Guardian-Android")
             }
             val code = connection.responseCode
+            if (code == 403 || code == 429) {
+                return@withContext Result.failure(UpdateRateLimitException())
+            }
             if (code !in 200..299) {
                 return@withContext Result.failure(
-                    IllegalStateException(
-                        "Update check failed (GitHub returned $code). " +
-                            "You can check manually at $RELEASES_PAGE"
-                    )
+                    IllegalStateException("Could not check for updates.")
                 )
             }
             val body = connection.inputStream.bufferedReader().use { it.readText() }
             val info = parseLatestRelease(body)
                 ?: return@withContext Result.failure(
-                    IllegalStateException("No Guardian release found yet.")
+                    IllegalStateException("Could not check for updates.")
                 )
             Result.success(info)
         } catch (e: Exception) {
             Result.failure(
-                IllegalStateException(
-                    "Could not check for updates: ${e.message ?: "network error"}. " +
-                        "Check your internet connection and try again."
-                )
+                IllegalStateException("Could not check for updates.")
             )
         } finally {
             connection?.disconnect()

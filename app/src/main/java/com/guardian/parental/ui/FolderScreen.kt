@@ -92,6 +92,8 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
     val loading by viewModel.folderLoading.collectAsStateWithLifecycle()
     val error by viewModel.folderError.collectAsStateWithLifecycle()
     val devices by viewModel.devices.collectAsStateWithLifecycle()
+    val connected by viewModel.hasConnectedDevice.collectAsStateWithLifecycle()
+    val online by viewModel.childOnline.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
 
     var filter by remember { mutableStateOf("all") }
@@ -99,6 +101,18 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
     var pendingDelete by remember { mutableStateOf<FolderEntry?>(null) }
 
     LaunchedEffect(Unit) { viewModel.refreshFolder() }
+    // Unlink / device switch empties the Folder: an open viewer or
+    // delete dialog for the old device's file must not linger.
+    LaunchedEffect(entries) {
+        if (selected != null && entries.none { it.key == selected!!.key }) {
+            selected = null
+        }
+        if (pendingDelete != null &&
+            entries.none { it.key == pendingDelete!!.key }
+        ) {
+            pendingDelete = null
+        }
+    }
     // Viewing Folder marks media results seen (history cleanup only;
     // Folder files themselves are unaffected).
     LaunchedEffect(entries.size, failed.size) {
@@ -116,7 +130,7 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
 
     ScreenScaffold(title = "Folder", onBack = onBack) {
         LazyColumn(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (statusMessage != null) {
@@ -124,10 +138,14 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
                     SectionCard {
                         Text(
                             statusMessage!!,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+            }
+            if (!connected || !online) {
+                item { DeviceGateCard(viewModel) }
             }
             item {
                 Row(
@@ -185,7 +203,8 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
                 }
                 visible.isEmpty() -> item {
                     EmptyState(
-                        title = "Nothing here yet",
+                        title = if (connected) "Nothing here yet"
+                            else "No device connected",
                         actionText = "Refresh",
                         onAction = { viewModel.refreshFolder() }
                     )

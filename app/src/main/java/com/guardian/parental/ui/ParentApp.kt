@@ -43,7 +43,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.guardian.core.designsystem.GuardianTopBar
-import com.guardian.core.ui.ConnectionScreen
 import com.guardian.core.ui.LegalScreen
 import com.guardian.core.ui.MessagesScreen
 import com.guardian.core.ui.PRIVACY_POLICY_TEXT
@@ -79,7 +78,6 @@ object Routes {
     const val COMMANDS = "commands"
     const val MESSAGES = "messages"
     const val VAULT = "vault"
-    const val CONNECTION = "connection"
     const val PRIVACY = "privacy"
     const val TERMS = "terms"
     const val INTERNET = "internet"
@@ -101,6 +99,20 @@ fun ParentApp(viewModel: ParentViewModel) {
     val sessionEmail by viewModel.sessionEmail.collectAsStateWithLifecycle()
     val lang by viewModel.language.collectAsStateWithLifecycle()
     val verificationEmail by viewModel.emailVerificationEmail.collectAsStateWithLifecycle()
+    var wasVerificationGated by remember { mutableStateOf(false) }
+    LaunchedEffect(verificationEmail, sessionEmail) {
+        if (verificationEmail != null) {
+            wasVerificationGated = true
+        } else if (wasVerificationGated) {
+            wasVerificationGated = false
+            if (!sessionEmail.isNullOrBlank()) {
+                navController.navigate(Routes.HOME) {
+                    popUpTo(Routes.SPLASH) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
 
     // ---- App-lock PIN (parent mode only; child mode never locks) ----
     val lockPinSet by viewModel.parentLockPinSet.collectAsStateWithLifecycle()
@@ -128,6 +140,10 @@ fun ParentApp(viewModel: ParentViewModel) {
             when (event) {
                 Lifecycle.Event.ON_STOP ->
                     backgroundedAt = System.currentTimeMillis()
+                // Back from the mail app: re-check verification so a
+                // just-verified parent is let in without tapping.
+                Lifecycle.Event.ON_RESUME ->
+                    viewModel.refreshEmailVerification()
                 Lifecycle.Event.ON_START -> {
                     val away = System.currentTimeMillis() - backgroundedAt
                     if (backgroundedAt > 0L && lockPinSet == true &&
@@ -380,29 +396,6 @@ fun ParentApp(viewModel: ParentViewModel) {
             composable(Routes.VAULT) {
                 ScreenScaffold(title = "Vault", onBack = { navController.popBackStack() }) {
                     VaultScreen(repository = viewModel.repository)
-                }
-            }
-            composable(Routes.CONNECTION) {
-                val devices by viewModel.devices.collectAsStateWithLifecycle()
-                val activeId by viewModel.activeDeviceId.collectAsStateWithLifecycle()
-                val childOnline by viewModel.childOnline.collectAsStateWithLifecycle()
-                val cloudSync by viewModel.cloudSyncEnabled.collectAsStateWithLifecycle()
-                val lastSync by viewModel.lastSyncMillis.collectAsStateWithLifecycle()
-                val pending by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
-                val child = devices.filter { it.paired && !it.revoked }
-                    .firstOrNull { it.deviceId == activeId }
-                    ?: devices.firstOrNull { it.paired && !it.revoked }
-                ScreenScaffold(title = "Connection", onBack = { navController.popBackStack() }) {
-                    ConnectionScreen(
-                        isOnline = childOnline,
-                        networkType = child?.networkType ?: "",
-                        cloudConfigured = child != null,
-                        cloudSyncEnabled = cloudSync,
-                        lastSyncMillis = lastSync,
-                        pendingCount = pending,
-                        onToggleCloudSync = { viewModel.setCloudSync(it) },
-                        onSyncNow = { viewModel.syncNow() }
-                    )
                 }
             }
             composable(Routes.PRIVACY) {

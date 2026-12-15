@@ -107,6 +107,17 @@ class GuardianPreferences(private val context: Context) {
         // app-list upload only repeats when the list actually changes.
         val SYNCED_APPS_HASH = stringPreferencesKey("synced_apps_hash")
         val SYNCED_APPS_AT = longPreferencesKey("synced_apps_at_millis")
+        // Profile customization: small (256px JPEG) base64 photos only,
+        // so they fit prefs + a single Firestore doc field safely.
+        val PARENT_PROFILE_PHOTO = stringPreferencesKey("parent_profile_photo_base64")
+        val CHILD_PROFILE_NAME = stringPreferencesKey("child_profile_name")
+        val CHILD_PROFILE_PHOTO = stringPreferencesKey("child_profile_photo_base64")
+        // Parent profile as received on the child phone (name reuses
+        // PAIRED_PARENT_NAME above).
+        val SYNCED_PARENT_PHOTO = stringPreferencesKey("synced_parent_photo_base64")
+        // Child profiles as received on the parent phone, one per line:
+        // deviceId|name|photoBase64 (base64 has no '|' or newline).
+        val SYNCED_CHILD_PROFILES = stringPreferencesKey("synced_child_profiles")
     }
 
     val darkMode: Flow<Boolean> = context.guardianDataStore.data.map { it[Keys.DARK_MODE] ?: true }
@@ -251,6 +262,23 @@ class GuardianPreferences(private val context: Context) {
         context.guardianDataStore.data.map { it[Keys.SYNCED_APPS_HASH] }
     val syncedAppsAtMillis: Flow<Long> =
         context.guardianDataStore.data.map { it[Keys.SYNCED_APPS_AT] ?: 0L }
+    val parentProfilePhoto: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.PARENT_PROFILE_PHOTO] }
+    val childProfileName: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.CHILD_PROFILE_NAME] }
+    val childProfilePhoto: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.CHILD_PROFILE_PHOTO] }
+    val syncedParentPhoto: Flow<String?> =
+        context.guardianDataStore.data.map { it[Keys.SYNCED_PARENT_PHOTO] }
+    /** deviceId -> (child display name, photo base64) synced to parent. */
+    val syncedChildProfiles: Flow<Map<String, Pair<String, String>>> =
+        context.guardianDataStore.data.map { prefs ->
+            prefs[Keys.SYNCED_CHILD_PROFILES]?.lines()?.mapNotNull { line ->
+                val parts = line.split("|", limit = 3)
+                if (parts.size < 2 || parts[0].isBlank()) null
+                else parts[0] to (parts[1] to (parts.getOrNull(2) ?: ""))
+            }?.toMap() ?: emptyMap()
+        }
 
     suspend fun setDarkMode(value: Boolean) = edit {
         it[Keys.DARK_MODE] = value
@@ -292,6 +320,31 @@ class GuardianPreferences(private val context: Context) {
     }
     suspend fun setCloudSyncEnabled(value: Boolean) = edit { it[Keys.CLOUD_SYNC] = value }
     suspend fun setLocationSharingEnabled(value: Boolean) = edit { it[Keys.LOCATION_SHARING] = value }
+    suspend fun setParentProfilePhoto(value: String?) = edit {
+        if (value.isNullOrBlank()) it.remove(Keys.PARENT_PROFILE_PHOTO)
+        else it[Keys.PARENT_PROFILE_PHOTO] = value
+    }
+    suspend fun setChildProfile(name: String?, photoBase64: String?) = edit {
+        if (name.isNullOrBlank()) it.remove(Keys.CHILD_PROFILE_NAME)
+        else it[Keys.CHILD_PROFILE_NAME] = name
+        if (photoBase64.isNullOrBlank()) it.remove(Keys.CHILD_PROFILE_PHOTO)
+        else it[Keys.CHILD_PROFILE_PHOTO] = photoBase64
+    }
+    suspend fun setSyncedParentPhoto(value: String?) = edit {
+        if (value.isNullOrBlank()) it.remove(Keys.SYNCED_PARENT_PHOTO)
+        else it[Keys.SYNCED_PARENT_PHOTO] = value
+    }
+    suspend fun setSyncedChildProfile(
+        deviceId: String, name: String, photoBase64: String
+    ) = edit { prefs ->
+        if (deviceId.isBlank()) return@edit
+        val current = prefs[Keys.SYNCED_CHILD_PROFILES]?.lines()
+            ?.filter { it.isNotBlank() && !it.startsWith("$deviceId|") }
+            ?: emptyList()
+        val safeName = name.replace("|", " ").replace("\n", " ").trim()
+        prefs[Keys.SYNCED_CHILD_PROFILES] =
+            (current + "$deviceId|$safeName|$photoBase64").joinToString("\n")
+    }
     suspend fun setSession(email: String?, name: String?) = edit {
         if (email == null) it.remove(Keys.SESSION_EMAIL) else it[Keys.SESSION_EMAIL] = email
         if (name == null) it.remove(Keys.SESSION_NAME) else it[Keys.SESSION_NAME] = name

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.5.1 — Clean empty states + profile (versionCode 10)
+- No paired device: Folder, Gallery and Apps are completely empty;
+  legacy cached media/gallery/synced-apps purged (paired-but-offline
+  device keeps its files; only unlink/revoke/no-pair purges). Flows
+  filter strictly to the active paired device.
+- Update check: short "Up to date" / "Update available" only; rate
+  limits silent, no raw errors or URLs.
+- Home header: name full line on top, greeting below.
+- Parent and Child name + photo edit (pick image, stored, synced
+  display on both phones).
+- Email verification refreshes on resume/button; Verified state
+  shown, Send hidden once verified.
+- Dedupe UI: single Pair button, clean centered Devices empty state,
+  Connection duplicates removed (sync controls live once in Profile),
+  Privacy/Terms buttons below Sign out. Layout/spacing pass, long
+  text removed.
+
 ## 1.5.0 — Major redesign + fixes (versionCode 9)
 - New design: deep-teal/indigo palette, rounded icons, uniform
   buttons/cards/spacing, short labels only. FAQ/support and long

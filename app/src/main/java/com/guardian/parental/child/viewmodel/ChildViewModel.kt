@@ -92,6 +92,26 @@ class ChildViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "21:30")
     val pairedParentName = repository.preferences.pairedParentName
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** Parent profile photo synced from the parent phone. */
+    val pairedParentPhoto = repository.preferences.syncedParentPhoto
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** Own profile (editable in Settings, synced to the parent phone). */
+    val childProfileName = repository.preferences.childProfileName
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val childProfilePhoto = repository.preferences.childProfilePhoto
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Save own name + photo; syncs to the parent phone. */
+    fun saveChildProfile(name: String, photoBase64: String?) {
+        viewModelScope.launch {
+            val result = repository.saveChildProfile(name, photoBase64)
+            _statusMessage.value = if (result.isSuccess) {
+                "Profile saved"
+            } else {
+                result.exceptionOrNull()?.message ?: "Could not save profile."
+            }
+        }
+    }
     /** True only while actually linked to a parent (drives mode-switch lock). */
     val isPaired = combine(
         repository.preferences.pairedOwnerUid,
@@ -624,7 +644,9 @@ class ChildViewModel @Inject constructor(
             publishStatusOnly()
             val deviceId = repository.preferences.deviceId.first() ?: return
             val apps = withContext(Dispatchers.IO) { installedAppsProvider.launcherApps() }
-            repository.publishSyncedApps(deviceId, apps.map { it.packageName to it.label })
+            repository.publishSyncedApps(
+                deviceId, apps.map { it.packageName to it.label }, force = force
+            )
         } catch (e: Exception) {
             // Publishing is best-effort; live listeners still work.
         }

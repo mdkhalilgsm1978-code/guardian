@@ -1,6 +1,5 @@
 package com.guardian.parental.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Info
@@ -36,8 +34,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,6 +69,12 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
     val lang by viewModel.language.collectAsStateWithLifecycle()
     val sessionEmail by viewModel.sessionEmail.collectAsStateWithLifecycle()
     val sessionName by viewModel.sessionName.collectAsStateWithLifecycle()
+    val parentPhoto by viewModel.parentProfilePhoto.collectAsStateWithLifecycle()
+    val emailVerified by viewModel.emailVerified.collectAsStateWithLifecycle()
+    var nameDraft by remember(sessionName) { mutableStateOf(sessionName ?: "") }
+    var photoDraft by remember(parentPhoto) { mutableStateOf(parentPhoto) }
+    val pickProfilePhoto = rememberProfilePhotoPicker { photoDraft = it }
+    LaunchedEffect(Unit) { viewModel.refreshEmailVerification() }
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val biometric by viewModel.biometricEnabled.collectAsStateWithLifecycle()
     val notifications by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
@@ -83,7 +88,6 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
     var phoneDraft by remember(parentPhone) { mutableStateOf(parentPhone ?: "") }
     var showLogout by remember { mutableStateOf(false) }
     var showSwitchMode by remember { mutableStateOf(false) }
-    var showUnlink by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var localMessage by remember { mutableStateOf<String?>(null) }
     // v1.4.0 Part D state.
@@ -91,7 +95,6 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
     val lockTimeout by viewModel.parentLockTimeoutMinutes.collectAsStateWithLifecycle()
     val lockBiometric by viewModel.parentLockBiometric.collectAsStateWithLifecycle()
     val retentionDays by viewModel.dataRetentionDays.collectAsStateWithLifecycle()
-    val cleanupReport by viewModel.lastCleanupReport.collectAsStateWithLifecycle()
     val updateInfo by viewModel.updateInfo.collectAsStateWithLifecycle()
     val updateChecking by viewModel.updateChecking.collectAsStateWithLifecycle()
     val updateMessage by viewModel.updateMessage.collectAsStateWithLifecycle()
@@ -106,7 +109,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
 
     Column(
         Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
             tr(lang, "nav_profile", "Profile", "প্রোফাইল"),
@@ -114,13 +117,19 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
         )
         StatusMessageCard(viewModel)
         if (localMessage != null) {
-            SectionCard { Text(localMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            SectionCard {
+                Text(
+                    localMessage!!,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         // Profile header.
         SectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                GAvatar(sessionName, sizeDp = 60)
+                ProfileAvatar(sessionName, parentPhoto, sizeDp = 60)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(sessionName ?: "Parent", fontWeight = FontWeight.Bold,
@@ -136,11 +145,62 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
         }
 
         SettingsSection(tr(lang, "settings_account", "Account", "অ্যাকাউন্ট"), Icons.Rounded.AccountCircle) {
-            Text(sessionName ?: "Parent", fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProfileAvatar(nameDraft, photoDraft, sizeDp = 56)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    SecondaryButton(
+                        text = "Change photo",
+                        onClick = { pickProfilePhoto() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!photoDraft.isNullOrBlank()) {
+                        TextButton(onClick = { photoDraft = null }) {
+                            Text("Remove photo")
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = nameDraft,
+                onValueChange = { nameDraft = it.take(60) },
+                label = { Text("My name") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true
+            )
+            Spacer(Modifier.height(8.dp))
+            PremiumButton(
+                text = "Save profile",
+                onClick = { viewModel.saveParentProfile(nameDraft, photoDraft) },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(12.dp))
+            if (!sessionEmail.isNullOrBlank()) {
+                Text(sessionEmail!!, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(6.dp))
+            }
+            when (emailVerified) {
+                true -> GPill("EMAIL VERIFIED", GuardianColors.Success)
+                false -> {
+                    GPill("EMAIL NOT VERIFIED", GuardianColors.Warning)
+                    Spacer(Modifier.height(10.dp))
+                    SecondaryButton(
+                        text = "Send email verification",
+                        onClick = { viewModel.sendVerificationEmail() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                null -> Text(
+                    "Email verification: unknown",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Spacer(Modifier.height(8.dp))
             SecondaryButton(
-                text = "Send email verification",
-                onClick = { viewModel.sendVerificationEmail() },
+                text = "Refresh verification status",
+                onClick = { viewModel.refreshEmailVerification() },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(12.dp))
@@ -174,18 +234,16 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
                     style = MaterialTheme.typography.bodySmall
                 )
             }
-            SettingsLink(tr(lang, "connected_devices", "Connected devices", "সংযুক্ত ডিভাইস")) {
-                navigate(Routes.DEVICES)
-            }
-            SettingsLink(tr(lang, "pair_new_device", "Pair new device", "নতুন ডিভাইস পেয়ার করুন")) {
-                navigate(Routes.PAIR)
-            }
-            SettingsLink("Device overview") { navigate(Routes.DEVICE_OVERVIEW) }
-            if (active != null) {
-                TextButton(onClick = { showUnlink = true }) {
-                    Text("Unlink ${active.deviceName}", color = GuardianColors.Danger)
-                }
-            }
+            SettingToggleRow(
+                title = "Sync",
+                checked = cloudSync,
+                onCheckedChange = { viewModel.setCloudSync(it) }
+            )
+            SecondaryButton(
+                text = "Sync now",
+                onClick = { viewModel.syncNow() },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         SettingsSection(tr(lang, "app_settings", "App", "অ্যাপ"), Icons.Rounded.Smartphone) {
@@ -284,31 +342,12 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
                         )
                     }
             }
-            if (cleanupReport != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    cleanupReport!!,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
             Spacer(Modifier.height(8.dp))
             SecondaryButton(
                 text = "Run cleanup now",
                 onClick = { viewModel.runCleanupNow() },
                 modifier = Modifier.fillMaxWidth()
             )
-            SettingsLink("Location & safe zones") { navigate(Routes.LOCATION) }
-            SettingsLink("Screen sharing") { navigate(Routes.SCREEN_SHARE) }
-            SettingsLink("Child gallery") { navigate(Routes.GALLERY) }
-            SettingsLink("Shared files") { navigate(Routes.FILES) }
-            SettingsLink("Connection") { navigate(Routes.CONNECTION) }
-            SettingsLink(tr(lang, "privacy_policy", "Privacy policy", "গোপনীয়তা নীতি")) {
-                navigate(Routes.PRIVACY)
-            }
-            SettingsLink(tr(lang, "terms", "Terms of service", "সেবার শর্তাবলী")) {
-                navigate(Routes.TERMS)
-            }
         }
 
         SettingsSection(tr(lang, "settings_security", "Security", "নিরাপত্তা"), Icons.Rounded.Shield) {
@@ -439,7 +478,6 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
                     onCheckedChange = { viewModel.setParentLockBiometric(it) }
                 )
             }
-            SettingsLink("Vault") { navigate(Routes.VAULT) }
         }
 
         SettingsSection("Updates", Icons.Rounded.Info) {
@@ -484,21 +522,19 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             modifier = Modifier.fillMaxWidth(),
             icon = Icons.Rounded.SwapHoriz
         )
-        Spacer(Modifier.height(16.dp))
+        SecondaryButton(
+            text = tr(lang, "privacy_policy", "Privacy policy", "গোপনীয়তা নীতি"),
+            onClick = { navigate(Routes.PRIVACY) },
+            modifier = Modifier.fillMaxWidth()
+        )
+        SecondaryButton(
+            text = tr(lang, "terms", "Terms of service", "সেবার শর্তাবলী"),
+            onClick = { navigate(Routes.TERMS) },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
     }
 
-    if (showUnlink && active != null) {
-        ConfirmationDialog(
-            title = "Unlink device?",
-            message = "Unlink ${active.deviceName}?",
-            confirmText = "Unlink",
-            onConfirm = {
-                viewModel.unlinkDevice(active)
-                showUnlink = false
-            },
-            onDismiss = { showUnlink = false }
-        )
-    }
     if (showSwitchMode) {
         ConfirmationDialog(
             title = "Switch mode?",
@@ -542,14 +578,3 @@ private fun SettingsSection(title: String, icon: ImageVector, content: @Composab
     }
 }
 
-@Composable
-private fun SettingsLink(title: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-        Icon(Icons.Rounded.ChevronRight, contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}

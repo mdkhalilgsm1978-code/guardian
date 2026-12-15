@@ -372,8 +372,11 @@ internal fun StatusMessageCard(viewModel: ParentViewModel) {
     if (statusMessage != null) {
         SectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(statusMessage!!, Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    statusMessage!!, Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
                 TextButton(onClick = { viewModel.clearStatusMessage() }) { Text("Dismiss") }
             }
         }

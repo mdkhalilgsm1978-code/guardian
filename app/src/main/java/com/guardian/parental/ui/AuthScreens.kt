@@ -144,6 +144,7 @@ fun EmailVerificationScreen(
     onSignOut: () -> Unit
 ) {
     val message by viewModel.emailVerificationMessage.collectAsStateWithLifecycle()
+    val emailVerified by viewModel.emailVerified.collectAsStateWithLifecycle()
     Column(
         Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -152,8 +153,11 @@ fun EmailVerificationScreen(
         AuthHeader("Verify your email")
         Spacer(Modifier.height(8.dp))
         SectionCard {
+            Text(email, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
             Text(
-                message ?: "Verification link sent",
+                if (emailVerified == true) "Email verified"
+                else message ?: "Verification link sent",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(16.dp))
@@ -164,10 +168,18 @@ fun EmailVerificationScreen(
             )
             Spacer(Modifier.height(10.dp))
             SecondaryButton(
-                text = "Resend verification email",
-                onClick = { viewModel.resendVerificationEmail() },
+                text = "Refresh verification status",
+                onClick = { viewModel.refreshEmailVerification() },
                 modifier = Modifier.fillMaxWidth()
             )
+            if (emailVerified != true) {
+                Spacer(Modifier.height(10.dp))
+                SecondaryButton(
+                    text = "Resend verification email",
+                    onClick = { viewModel.resendVerificationEmail() },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
         TextButton(
             onClick = { viewModel.logout(onSignOut) },

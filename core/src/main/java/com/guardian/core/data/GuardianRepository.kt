@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.UUID
 
@@ -367,6 +369,19 @@ class GuardianRepository(
     private val revokedDeviceIds = mutableSetOf<String>()
     /** Devices whose Folder purge already ran this session. */
     private val folderPurgedDeviceIds = mutableSetOf<String>()
+
+    /**
+     * Paired (not revoked, not locally hidden) deviceIds from the last
+     * cloud device_pairs snapshot; null until that snapshot arrives.
+     * This is the authority for orphan purges: local Room alone cannot
+     * tell "no device is paired" from "the pair has not synced to this
+     * phone yet", and purging on the latter would delete a still-paired
+     * child's Folder/Gallery/Apps from the cloud.
+     */
+    @Volatile private var cloudPairedDeviceIds: Set<String>? = null
+    /** Orphan-purge signatures already run this session (no repeat cloud deletes). */
+    private val orphanPurgeSignatures = mutableSetOf<String>()
+    private val orphanPurgeMutex = Mutex()
     /** Approved pairing requests already reconciled this session. */
     private val reconciledPairingKeys = mutableSetOf<String>()
     /** When this child last sent a pairing request (stale-link guard). */
@@ -436,6 +451,18 @@ class GuardianRepository(
         val names = mutableListOf<String>()
         val hiddenIds = mutableSetOf<String>()
         if (firebase.isConfigured && firebase.currentUid() != null) {
+            // Gallery index + synced apps for this device go too, so a
+            // later device never inherits them (cloud + local below).
+            listOf("gallery_items", "synced_apps").forEach { collection ->
+                firebase.listOwnedDocuments(collection).onSuccess { docs ->
+                    docs.forEach { (docId, data) ->
+                        if (data.str("deviceId", "") != deviceId) return@forEach
+                        if (firebase.deleteDocument(collection, docId).isFailure) {
+                            queueCloudDelete(collection, docId)
+                        }
+                    }
+                }
+            }
             firebase.listOwnedDocuments("file_transfers").onSuccess { docs ->
                 docs.forEach { (fileId, data) ->
                     val reference = "firestore://file_transfers/$fileId"
@@ -466,8 +493,11 @@ class GuardianRepository(
             runCatching { preferences.addHiddenFolderIds(hiddenIds) }
         }
         firebase.deleteCachedFileTransfers(names.filter { it.isNotBlank() })
-        // Media command rows must not re-add the files via Folder merge.
-        val mediaRows = deviceCommands.filter { it.resultUrl.isNotBlank() }
+        // Media command rows (completed, failed and pending alike)
+        // must not re-add the files or linger in Folder via the merge.
+        val mediaRows = deviceCommands.filter {
+            it.type in MEDIA_COMMAND_TYPES || it.resultUrl.isNotBlank()
+        }
         if (mediaRows.isNotEmpty()) {
             runCatching {
                 preferences.addDeletedCommandIds(mediaRows.map { commandKey(it) })
@@ -477,8 +507,213 @@ class GuardianRepository(
             }
         }
         runCatching { database.galleryDao().deleteByDeviceId(deviceId) }
+        runCatching { database.syncedAppDao().deleteByDeviceId(deviceId) }
         _folderMedia.value = _folderMedia.value.filter { it.deviceId != deviceId }
         return removed
+    }
+
+    /** Paired, non-revoked, visible deviceIds in local Room right now. */
+    private suspend fun localVisiblePairedDeviceIds(): Set<String> =
+        runCatching { devices.first() }.getOrDefault(emptyList())
+            .filter { it.paired && !it.revoked }
+            .map { it.deviceId }
+            .filter { it.isNotBlank() }
+            .toSet()
+
+    /**
+     * Parent-side cache purge for the signed-out / Firebase-less case,
+     * where no cloud device_pairs snapshot can authorise a cloud purge.
+     * Local rows/cache for devices that are not locally paired are
+     * dropped; nothing is hidden or deleted in the cloud, so if a pair
+     * does exist there the listeners refill everything after sign-in.
+     * No-op when signed in: the device_pairs snapshot drives the real
+     * (cloud) purge instead. Called from ParentViewModel only — never
+     * on the child phone, whose local gallery/apps are its own copies.
+     */
+    suspend fun purgeLegacyCacheIfNoLocalPair() {
+        if (firebase.isConfigured && firebase.currentUid() != null) return
+        purgeOrphanDeviceData(localVisiblePairedDeviceIds(), authoritativeCloud = false)
+    }
+
+    /**
+     * Deletes Folder/Gallery/Apps data belonging to devices that are
+     * NOT in [pairedDeviceIds] (legacy/orphan data from a device that
+     * was unlinked, revoked or replaced), so with no paired device all
+     * three are completely empty and a newly paired device only ever
+     * sees its own files. A paired-but-offline device is in the set, so
+     * its data is kept untouched — only the UI gates on pairing, never
+     * on online state, and nothing is purged for mere offline-ness.
+     *
+     * [authoritativeCloud] must be true only when [pairedDeviceIds]
+     * came from a cloud device_pairs snapshot (unioned with locally
+     * visible paired devices): then cloud documents are deleted
+     * best-effort (failures queue a silent CLOUD_DELETE retry) and
+     * Folder/command ids are hidden persistently so listeners cannot
+     * resurrect them. When false, only local rows/cache are dropped
+     * and everything remains recoverable from the cloud.
+     *
+     * Blank-deviceId voice transfers are exempt from deletion: they
+     * are parent-sent voice messages (the audio is a file_transfer),
+     * not child Folder media. The Folder UI still hides them whenever
+     * they do not belong to the active paired device.
+     *
+     * Runs once per paired-set signature per session; explicit
+     * unlink/revoke/disconnect purge their device immediately via
+     * [deleteFolderMediaForDevice] regardless of this guard.
+     */
+    suspend fun purgeOrphanDeviceData(
+        pairedDeviceIds: Set<String>,
+        authoritativeCloud: Boolean
+    ) {
+        val signature = (if (authoritativeCloud) "cloud:" else "local:") +
+            pairedDeviceIds.filter { it.isNotBlank() }.sorted().joinToString(",")
+        orphanPurgeMutex.withLock {
+            if (!orphanPurgeSignatures.add(signature)) return
+            runCatching {
+                purgeOrphanDeviceDataLocked(pairedDeviceIds, authoritativeCloud)
+            }
+        }
+    }
+
+    private suspend fun purgeOrphanDeviceDataLocked(
+        pairedDeviceIds: Set<String>,
+        authoritativeCloud: Boolean
+    ) {
+        var keep = pairedDeviceIds.filter { it.isNotBlank() }.toSet()
+        var keepRefreshedAtMillis = 0L
+        // Re-check before every destructive step: a device that pairs
+        // while this purge runs must never lose its first files to a
+        // stale paired-set snapshot. Throttled: this is consulted per
+        // document, and Room/DataStore must not be re-queried per doc.
+        suspend fun refreshedKeep(): Set<String> {
+            val now = System.currentTimeMillis()
+            if (now - keepRefreshedAtMillis >= 2_000L) {
+                keepRefreshedAtMillis = now
+                keep = keep + (cloudPairedDeviceIds ?: emptySet()) +
+                    localVisiblePairedDeviceIds()
+            }
+            return keep
+        }
+        val names = mutableListOf<String>()
+        val hiddenIds = mutableSetOf<String>()
+
+        // Media commands of orphan devices (Folder merge/pending/failed).
+        val orphanCommands = runCatching {
+            database.remoteCommandDao().getAll()
+        }.getOrDefault(emptyList()).filter {
+            it.type in MEDIA_COMMAND_TYPES && it.deviceId !in refreshedKeep()
+        }
+        val orphanCommandRemoteIds = orphanCommands.map { it.remoteId }
+            .filter { it.isNotBlank() }.toSet()
+        if (orphanCommands.isNotEmpty()) {
+            if (authoritativeCloud) {
+                runCatching {
+                    preferences.addDeletedCommandIds(
+                        orphanCommands.map { commandKey(it) }
+                    )
+                }
+            }
+            runCatching {
+                database.remoteCommandDao()
+                    .deleteByIds(orphanCommands.map { it.id })
+            }
+        }
+
+        // Local gallery index + synced apps of orphan devices.
+        val orphanGallery = runCatching {
+            database.galleryDao().getAll()
+        }.getOrDefault(emptyList()).filter { it.deviceId !in refreshedKeep() }
+        if (orphanGallery.isNotEmpty()) {
+            runCatching {
+                database.galleryDao()
+                    .deleteByRemoteIds(orphanGallery.map { it.remoteId })
+            }
+        }
+        val orphanApps = runCatching {
+            database.syncedAppDao().getAll()
+        }.getOrDefault(emptyList()).filter { it.deviceId !in refreshedKeep() }
+        if (orphanApps.isNotEmpty()) {
+            runCatching {
+                database.syncedAppDao()
+                    .deleteByPackageNames(orphanApps.map { it.packageName })
+            }
+        }
+
+        // In-memory Folder state + locally cached transfer files.
+        val orphanFolderItems = _folderMedia.value.filter {
+            it.deviceId !in refreshedKeep() &&
+                !(it.deviceId.isBlank() && it.kind == "voice")
+        }
+        orphanFolderItems.forEach { item ->
+            names += item.name
+            hiddenIds += item.fileId
+            hiddenIds += item.reference
+        }
+        _folderMedia.value = _folderMedia.value.filter {
+            it.deviceId in keep || (it.deviceId.isBlank() && it.kind == "voice")
+        }
+
+        if (authoritativeCloud && firebase.isConfigured &&
+            firebase.currentUid() != null
+        ) {
+            // Cloud Folder transfers of orphan devices (legacy blank
+            // deviceId matched through its media command). Parent-sent
+            // voice messages (blank deviceId, kind voice) are kept.
+            firebase.listOwnedDocuments("file_transfers").onSuccess { docs ->
+                docs.forEach { (fileId, data) ->
+                    val deviceId = data.str("deviceId", "")
+                    if (deviceId in refreshedKeep()) return@forEach
+                    val path = data.str("path", "")
+                    val kind = data.str("kind", "").ifBlank {
+                        inferFolderKind(
+                            path, data.str("mime", "application/octet-stream")
+                        )
+                    }
+                    val parentVoice = deviceId.isBlank() && kind == "voice" &&
+                        data.str("commandId", "") !in orphanCommandRemoteIds
+                    if (parentVoice) return@forEach
+                    names += data.str("name", "")
+                    hiddenIds += fileId
+                    hiddenIds += "firestore://file_transfers/$fileId"
+                    if (firebase.deleteFileTransfer(fileId).isFailure) {
+                        queueCloudDelete("file_transfers", fileId)
+                    }
+                }
+            }
+            // Cloud gallery index + synced apps of orphan devices.
+            listOf("gallery_items", "synced_apps").forEach { collection ->
+                firebase.listOwnedDocuments(collection).onSuccess { docs ->
+                    docs.forEach { (docId, data) ->
+                        if (data.str("deviceId", "") in refreshedKeep()) {
+                            return@forEach
+                        }
+                        if (firebase.deleteDocument(collection, docId)
+                                .isFailure
+                        ) {
+                            queueCloudDelete(collection, docId)
+                        }
+                    }
+                }
+            }
+            // Cloud media-command documents of orphan devices.
+            orphanCommands.forEach { command ->
+                if (command.remoteId.isBlank()) return@forEach
+                if (firebase.deleteDocument(
+                        "remote_commands", command.remoteId
+                    ).isFailure
+                ) {
+                    queueCloudDelete("remote_commands", command.remoteId)
+                }
+            }
+            if (hiddenIds.isNotEmpty()) {
+                runCatching { preferences.addHiddenFolderIds(hiddenIds) }
+            }
+            _folderMedia.value = _folderMedia.value.filter {
+                it.deviceId in keep ||
+                    (it.deviceId.isBlank() && it.kind == "voice")
+            }
+        }
+        firebase.deleteCachedFileTransfers(names.filter { it.isNotBlank() })
     }
 
     /** Deletes local rows for hidden duplicates; hidden ids stay hidden. */
@@ -1599,6 +1834,10 @@ class GuardianRepository(
         }
         stopChildLinkListener()
         stopLiveSync()
+        // Folder/Gallery/Apps cloud docs were just deleted above; the
+        // synced-apps hash mark must not suppress republishing them
+        // after a later re-pair.
+        runCatching { preferences.setSyncedAppsMark("", 0L) }
         preferences.setPairedOwner(null, null)
         preferences.setPairedParentName(null)
         preferences.setSession(null, null)
@@ -1905,7 +2144,7 @@ class GuardianRepository(
                                 model = data.str("model", existing?.model ?: ""),
                                 androidVersion = existing?.androidVersion ?: "",
                                 ownerParentId = existing?.ownerParentId ?: "",
-                                paired = !revoked,
+                                paired = !revoked && data["paired"] != false,
                                 revoked = revoked,
                                 batteryPercent = existing?.batteryPercent ?: 0,
                                 networkType = existing?.networkType ?: "",
@@ -1918,6 +2157,23 @@ class GuardianRepository(
                             )
                         )
                     }
+                    // Authoritative paired set (this snapshot, minus
+                    // locally hidden duplicates, union locally visible
+                    // paired devices for legacy pairs with no cloud
+                    // doc): Folder/Gallery/Apps data of every other
+                    // device is legacy/orphan and is purged. With no
+                    // paired device this empties all three completely;
+                    // a paired-but-offline device stays in the set, so
+                    // its data is never purged for being offline.
+                    val cloudPaired = docs.filter { (deviceId, data) ->
+                        deviceId !in hiddenIds &&
+                            data["revoked"] != true && data["paired"] != false
+                    }.map { it.first }.toSet()
+                    cloudPairedDeviceIds = cloudPaired
+                    purgeOrphanDeviceData(
+                        cloudPaired + localVisiblePairedDeviceIds(),
+                        authoritativeCloud = true
+                    )
                 }
             }?.let { regs += it }
         }
@@ -2119,6 +2375,16 @@ class GuardianRepository(
                     }
                     val deviceId = data.str("deviceId", remoteId)
                     if (deviceId.isNotBlank() &&
+                        (data.containsKey("childProfileName") ||
+                            data.containsKey("childProfilePhotoBase64"))
+                    ) {
+                        preferences.setSyncedChildProfile(
+                            deviceId,
+                            data.str("childProfileName", ""),
+                            data.str("childProfilePhotoBase64", "")
+                        )
+                    }
+                    if (deviceId.isNotBlank() &&
                         deviceId !in preferences.hiddenDeviceIds.first()
                     ) {
                         val existing = database.pairedDeviceDao().find(deviceId)
@@ -2230,6 +2496,21 @@ class GuardianRepository(
                     if (ruleKey == REMOTE_CONFIG_KEY) {
                         applyRemoteConfig(data)
                     }
+                    if (ruleKey.startsWith(PARENT_PROFILE_PREFIX)) {
+                        // Parent name/photo for the child phone. Never
+                        // stored as a safety rule.
+                        if (role == "CHILD") {
+                            val profileName = data.str("profileName", "")
+                            if (profileName.isNotBlank()) {
+                                preferences.setPairedParentName(profileName)
+                            }
+                            preferences.setSyncedParentPhoto(
+                                data.str("profilePhotoBase64", "")
+                                    .takeIf { it.isNotBlank() }
+                            )
+                        }
+                        return@forEach
+                    }
                     if (ruleKey.isNotBlank()) {
                         database.safetyRuleDao().upsert(
                             SafetyRule(
@@ -2338,6 +2619,79 @@ class GuardianRepository(
         _liveSyncActive.value = false
     }
 
+    // ---- Profiles (name + small base64 photo) ----
+    // Parent profile rides an owner-scoped safety_rules doc (parent
+    // writes, linked child reads — existing rules, no new collection).
+    // Child profile rides its own device_status doc (child writes,
+    // parent reads). Photos are 256px JPEG base64, well under doc limits.
+
+    /** Parent edits own name/photo: local first, then sync to child. */
+    suspend fun saveParentProfile(name: String, photoBase64: String?): Result<Unit> {
+        val cleanName = name.trim().take(60)
+        if (cleanName.isBlank()) {
+            return Result.failure(IllegalStateException("Name cannot be empty."))
+        }
+        val email = preferences.sessionEmail.first()
+        preferences.setSession(email, cleanName)
+        preferences.setParentProfilePhoto(photoBase64)
+        return publishParentProfile()
+    }
+
+    /** Pushes the saved parent profile to the linked child phone. */
+    suspend fun publishParentProfile(): Result<Unit> {
+        val ownerUid = firebase.currentOwnerUid()
+        if (!firebase.isConfigured || ownerUid.isNullOrBlank() ||
+            firebase.currentEmail().isNullOrBlank()
+        ) {
+            return Result.success(Unit) // saved locally; syncs after sign-in
+        }
+        val name = preferences.sessionName.first()?.trim().orEmpty()
+        if (name.isBlank()) return Result.success(Unit)
+        val docId = PARENT_PROFILE_PREFIX + ownerUid
+        return firebase.pushDocument(
+            "safety_rules", docId,
+            mapOf(
+                "ruleKey" to docId,
+                "type" to "parent_profile",
+                "title" to "Parent profile",
+                "description" to "",
+                "enabled" to true,
+                "value" to name,
+                "profileName" to name,
+                "profilePhotoBase64" to (preferences.parentProfilePhoto.first() ?: ""),
+                "updatedAtMillis" to System.currentTimeMillis(),
+                "ownerUid" to ownerUid
+            )
+        ).map { }
+    }
+
+    /** Child edits own name/photo: local first, then sync to parent. */
+    suspend fun saveChildProfile(name: String, photoBase64: String?): Result<Unit> {
+        val cleanName = name.trim().take(60)
+        if (cleanName.isBlank()) {
+            return Result.failure(IllegalStateException("Name cannot be empty."))
+        }
+        preferences.setChildProfile(cleanName, photoBase64)
+        val deviceId = preferences.deviceId.first()
+        if (deviceId.isNullOrBlank() || !firebase.isConfigured ||
+            firebase.currentUid() == null ||
+            firebase.currentOwnerUid().isNullOrBlank() ||
+            (firebase.pairedOwnerUid() == null && firebase.currentEmail() == null)
+        ) {
+            return Result.success(Unit) // saved locally; syncs once paired
+        }
+        return firebase.updateDocument(
+            "device_status", deviceId,
+            mapOf(
+                "deviceId" to deviceId,
+                "childProfileName" to cleanName,
+                "childProfilePhotoBase64" to (photoBase64 ?: ""),
+                "profileUpdatedAtMillis" to System.currentTimeMillis(),
+                "ownerUid" to (firebase.currentOwnerUid() ?: "")
+            )
+        )
+    }
+
     /** Child publishes its real device status so the parent dashboard is live. */
     suspend fun publishDeviceStatus(
         deviceId: String,
@@ -2359,6 +2713,9 @@ class GuardianRepository(
                 "batteryPercent" to batteryPercent,
                 "networkType" to networkType,
                 "toggles" to toggles,
+                "childProfileName" to (preferences.childProfileName.first() ?: ""),
+                "childProfilePhotoBase64" to
+                    (preferences.childProfilePhoto.first() ?: ""),
                 "updatedAtMillis" to System.currentTimeMillis()
             )
         )
@@ -2371,12 +2728,19 @@ class GuardianRepository(
      * actually changed (hash in prefs) or once a day as a refresh —
      * before, every status publish re-uploaded the whole list.
      */
-    suspend fun publishSyncedApps(deviceId: String, apps: List<Pair<String, String>>) {
+    suspend fun publishSyncedApps(
+        deviceId: String,
+        apps: List<Pair<String, String>>,
+        force: Boolean = false
+    ) {
         val now = System.currentTimeMillis()
         val capped = apps.take(200)
         val hash = (deviceId + "|" + capped.joinToString(",") { it.first + "=" + it.second })
             .hashCode().toString()
-        val unchanged = preferences.syncedAppsHash.first() == hash &&
+        // force (pairing / REQUEST_SYNC) republishes even when the list
+        // is unchanged: the parent may have purged the cloud docs on
+        // unlink, and the hash mark alone would keep Apps empty.
+        val unchanged = !force && preferences.syncedAppsHash.first() == hash &&
             now - preferences.syncedAppsAtMillis.first() < 24 * 60 * 60 * 1000L
         database.syncedAppDao().upsertAll(
             capped.map { SyncedApp(it.first, it.second, deviceId, now) }
@@ -2566,6 +2930,13 @@ class GuardianRepository(
         /** Process start: results seen before this hide from history. */
         val PROCESS_STARTED_AT_MILLIS: Long = System.currentTimeMillis()
         const val REMOTE_CONFIG_KEY = "remote_config"
+        /** Command types whose results belong in the Folder. */
+        val MEDIA_COMMAND_TYPES = setOf(
+            "SCREENSHOT_REQUEST", "PHOTO_REQUEST", "VIDEO_REQUEST",
+            "GALLERY_DOWNLOAD"
+        )
+        /** safety_rules doc id prefix: parent_profile_<ownerUid>. */
+        const val PARENT_PROFILE_PREFIX = "parent_profile_"
         /** On-open cleanup runs at most this often (WorkManager: daily). */
         const val CLEANUP_THROTTLE_MILLIS = 20L * 60L * 60L * 1000L
         /** Child setting keys the parent controls via remote_config. */

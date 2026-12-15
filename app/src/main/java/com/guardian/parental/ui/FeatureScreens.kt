@@ -743,10 +743,10 @@ fun AppsScreen(
             if (!connected || !online) {
                 DeviceGateCard(viewModel)
             }
-            if (childApps.isEmpty()) {
+            if (childApps.isEmpty() && connected) {
                 SectionCard {
                     Text(
-                        if (connected) "No apps yet" else "No device connected",
+                        "No apps yet",
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -760,7 +760,7 @@ fun AppsScreen(
                         enabled = online
                     )
                 }
-            } else {
+            } else if (childApps.isNotEmpty()) {
                 // Uniform rows: same height, icon, labels and one Open
                 // button per app. Open launches the app on the child
                 // phone with live screen share; parent goes to that view.

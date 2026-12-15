@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -42,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guardian.core.data.GalleryItem
@@ -69,6 +71,14 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     var selected by remember { mutableStateOf<GalleryItem?>(null) }
     val online by viewModel.childOnline.collectAsStateWithLifecycle()
 
+    // Unlink / device switch empties the gallery: an open item dialog
+    // for the old device must not linger.
+    LaunchedEffect(items) {
+        if (selected != null && items.none { it.remoteId == selected!!.remoteId }) {
+            selected = null
+        }
+    }
+
     val visible = items
         .filter {
             when (filter) {
@@ -87,7 +97,7 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             DeviceGateCard(viewModel)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GPill(
-                    if (items.isEmpty()) "NO ITEMS SHARED YET" else "${items.size} ITEMS SHARED",
+                    "${items.size} ITEMS",
                     if (items.isEmpty()) GuardianColors.Warning else GuardianColors.Success
                 )
                 GPill(
@@ -101,7 +111,8 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         Text(
                             statusMessage!!,
                             Modifier.weight(1f),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis
                         )
                         TextButton(onClick = { viewModel.clearStatusMessage() }) { Text("Dismiss") }
                     }
@@ -131,10 +142,13 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     label = { Text("Videos") }
                 )
             }
-            if (items.isEmpty()) {
-                EmptyState("No gallery yet")
-            } else if (visible.isEmpty()) {
-                EmptyState("Nothing here")
+            if (items.isEmpty() || visible.isEmpty()) {
+                Box(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    EmptyState(if (items.isEmpty()) "No gallery yet" else "Nothing here")
+                }
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),

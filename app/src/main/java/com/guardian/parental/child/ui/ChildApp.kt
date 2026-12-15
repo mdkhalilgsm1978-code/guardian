@@ -42,7 +42,6 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
@@ -75,7 +74,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,7 +106,6 @@ import com.guardian.core.designsystem.GuardianColors
 import com.guardian.core.designsystem.GuardianLogo
 import com.guardian.core.designsystem.GuardianStrings
 import com.guardian.core.designsystem.GuardianTopBar
-import com.guardian.core.designsystem.LocationCard
 import com.guardian.core.designsystem.PermissionStatusCard
 import com.guardian.core.designsystem.PremiumButton
 import com.guardian.core.designsystem.SecondaryButton
@@ -117,7 +114,6 @@ import com.guardian.core.designsystem.SettingToggleRow
 import com.guardian.core.designsystem.UsageStatisticsCard
 import com.guardian.core.logic.Format
 import com.guardian.core.security.BiometricHelper
-import com.guardian.core.ui.ConnectionScreen
 import com.guardian.core.ui.LegalScreen
 import com.guardian.core.ui.MessagesScreen
 import com.guardian.core.ui.PRIVACY_POLICY_TEXT
@@ -131,6 +127,9 @@ import com.guardian.parental.child.service.ChildLockState
 import com.guardian.parental.child.service.FilterVpnService
 import com.guardian.parental.child.service.ScreenShareService
 import com.guardian.parental.child.viewmodel.ChildViewModel
+import com.guardian.parental.ui.ProfileAvatar
+import com.guardian.parental.ui.greetingForHour
+import com.guardian.parental.ui.rememberProfilePhotoPicker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -1055,6 +1054,9 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
     val context = LocalContext.current
     val info by viewModel.deviceInfo.collectAsStateWithLifecycle()
     val parentName by viewModel.pairedParentName.collectAsStateWithLifecycle()
+    val parentPhoto by viewModel.pairedParentPhoto.collectAsStateWithLifecycle()
+    val childName by viewModel.childProfileName.collectAsStateWithLifecycle()
+    val childPhoto by viewModel.childProfilePhoto.collectAsStateWithLifecycle()
     val signedInEmail by viewModel.signedInEmail.collectAsStateWithLifecycle()
     val locationSharing by viewModel.locationSharingEnabled.collectAsStateWithLifecycle()
     val latestLocation by viewModel.latestLocation.collectAsStateWithLifecycle()
@@ -1186,25 +1188,38 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
     ) {
         SectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                GuardianLogo(sizeDp = 52)
+                ProfileAvatar(
+                    childName?.takeIf { it.isNotBlank() }
+                        ?: tr(language, "child_home_title", "My Guardian"),
+                    childPhoto, sizeDp = 52
+                )
                 Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        tr(language, "child_home_title", "My Guardian"),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
+                GuardianLogo(sizeDp = 40)
+                Spacer(Modifier.weight(1f))
                 StatusPill(
                     if (remotePaused) "PAUSED" else "PROTECTED",
                     if (remotePaused) GuardianColors.Warning else GuardianColors.Success
                 )
             }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                childName?.takeIf { it.isNotBlank() }
+                    ?: tr(language, "child_home_title", "My Guardian"),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                greetingForHour(language),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Shield, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary)
+                ProfileAvatar(parentName, parentPhoto, sizeDp = 36)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -1978,6 +1993,12 @@ fun ChildSettingsScreen(
 ) {
     val context = LocalContext.current
     val parentName by viewModel.pairedParentName.collectAsStateWithLifecycle()
+    val parentPhoto by viewModel.pairedParentPhoto.collectAsStateWithLifecycle()
+    val childName by viewModel.childProfileName.collectAsStateWithLifecycle()
+    val childPhoto by viewModel.childProfilePhoto.collectAsStateWithLifecycle()
+    var nameDraft by remember(childName) { mutableStateOf(childName ?: "") }
+    var photoDraft by remember(childPhoto) { mutableStateOf(childPhoto) }
+    val pickProfilePhoto = rememberProfilePhotoPicker { photoDraft = it }
     val biometric by viewModel.biometricEnabled.collectAsStateWithLifecycle()
     val notifications by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
     val locationSharing by viewModel.locationSharingEnabled.collectAsStateWithLifecycle()
@@ -2036,16 +2057,67 @@ fun ChildSettingsScreen(
 
     Column(
         Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(tr(language, "settings_title", "Settings"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         if (localMessage != null) {
-            SectionCard { Text(localMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            SectionCard {
+                Text(
+                    localMessage!!,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        SectionCard {
+            Text("My profile", fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProfileAvatar(nameDraft, photoDraft, sizeDp = 56)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    SecondaryButton(
+                        text = "Change photo",
+                        onClick = { pickProfilePhoto() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!photoDraft.isNullOrBlank()) {
+                        TextButton(onClick = { photoDraft = null }) {
+                            Text("Remove photo")
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = nameDraft,
+                onValueChange = { nameDraft = it.take(60) },
+                label = { Text("My name") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true
+            )
+            Spacer(Modifier.height(8.dp))
+            PremiumButton(
+                text = "Save profile",
+                onClick = {
+                    if (nameDraft.isBlank()) {
+                        localMessage = "Name cannot be empty."
+                    } else {
+                        viewModel.saveChildProfile(nameDraft, photoDraft)
+                        localMessage = "Profile saved"
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         SectionCard {
             Text("Connected parent", fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
-            Text(parentName ?: "Not paired", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProfileAvatar(parentName, parentPhoto, sizeDp = 44)
+                Spacer(Modifier.width(10.dp))
+                Text(parentName ?: "Not paired",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Spacer(Modifier.height(12.dp))
             SecondaryButton(
                 text = "Disconnect parent",
@@ -2106,7 +2178,6 @@ subtitle = "",
             )
         }
         SectionCard {
-            Text("Background connection", fontWeight = FontWeight.SemiBold)
             SettingToggleRow(
                 title = "Background connection",
                 subtitle = "",
@@ -2186,8 +2257,6 @@ subtitle = "",
             }
         }
         SectionCard {
-            Text("Website filter", fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
             SettingToggleRow(
                 title = "Website filter",
                 subtitle = if (filterRunning) "ON" else "OFF",
@@ -2316,6 +2385,11 @@ subtitle = "",
             modifier = Modifier.fillMaxWidth()
         )
         SecondaryButton(
+            text = "Switch mode (Parent / Child)",
+            onClick = { showSwitchMode = true },
+            modifier = Modifier.fillMaxWidth()
+        )
+        SecondaryButton(
             text = "Privacy policy",
             onClick = { navigate(ChildRoutes.PRIVACY) },
             modifier = Modifier.fillMaxWidth()
@@ -2325,11 +2399,7 @@ subtitle = "",
             onClick = { navigate(ChildRoutes.TERMS) },
             modifier = Modifier.fillMaxWidth()
         )
-        SecondaryButton(
-            text = "Switch mode (Parent / Child)",
-            onClick = { showSwitchMode = true },
-            modifier = Modifier.fillMaxWidth()
-        )
+        Spacer(Modifier.height(8.dp))
     }
 
     if (showPinDialog) {

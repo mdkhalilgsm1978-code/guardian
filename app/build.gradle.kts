@@ -14,8 +14,8 @@ android {
         applicationId = "com.guardian.parental"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.5.0"
+        versionCode = 10
+        versionName = "1.5.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // Release signing: uses a real keystore when KEYSTORE_PATH/KEYSTORE_PASSWORD/

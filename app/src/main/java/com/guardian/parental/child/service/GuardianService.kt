@@ -621,7 +621,9 @@ class GuardianService : Service() {
                 val deviceId = repository.preferences.deviceId.first() ?: "this-device"
                 repository.publishSyncedApps(
                     deviceId,
-                    installedAppsProvider.launcherApps().map { it.packageName to it.label }
+                    installedAppsProvider.launcherApps()
+                        .map { it.packageName to it.label },
+                    force = true
                 )
                 var note = ""
                 if (repository.preferences.gallerySharing.first() && DeviceActions.hasMediaPermission(this)) {
