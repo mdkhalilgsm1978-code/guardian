@@ -1,0 +1,34 @@
+name: Bootstrap
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bootstrap from zip
+        run: |
+          set -e
+          ls -la
+          rm -rf .github
+          unzip -q guardian-src.zip -d _unzipped
+          first=$(find _unzipped -maxdepth 1 -mindepth 1 | head -n 1)
+          echo "first=$first"
+          if [ -e "$first/app" ] || [ -e "$first/settings.gradle.kts" ] || [ -e "$first/app-parent" ] || [ -e "$first/build.gradle.kts" ]; then
+            src="$first"
+          else
+            src="_unzipped"
+          fi
+          echo "src=$src"
+          cp -a "$src"/. .
+          rm -f guardian-src.zip .github/workflows/bootstrap.yml
+          rm -rf _unzipped
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then echo "Nothing to commit"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git commit -m "Safenest v1.6.1 name fix"
+          git push origin HEAD:main
