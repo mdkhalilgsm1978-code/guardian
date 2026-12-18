@@ -264,7 +264,7 @@ fun UpdateBanner(viewModel: ParentViewModel, onOpenUpdate: (() -> Unit)? = null)
  * and a null map means the child has not synced a checklist yet.
  */
 @Composable
-fun ChecklistTicks(items: Map<String, Boolean>?, updatedAtMillis: Long) {
+fun ChecklistTicks(items: Map<String, Boolean>?, updatedAtMillis: Long) {    val sn = snPalette()
     if (items == null) {
         Text(
             "Setup checklist: unknown",
