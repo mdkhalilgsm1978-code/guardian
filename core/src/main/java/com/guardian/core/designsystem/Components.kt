@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,7 +38,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.border
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -53,7 +55,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -81,17 +82,17 @@ private fun guardianCardBorder() = BorderStroke(1.dp, MaterialTheme.colorScheme.
 
 @Composable
 private fun guardianCardElevation() = CardDefaults.cardElevation(
-    defaultElevation = 1.dp,
-    pressedElevation = 2.dp
+    defaultElevation = 0.dp,
+    pressedElevation = 0.dp
 )
 
 @Composable
 private fun IconBadge(icon: ImageVector, contentDescription: String?, tint: Color = GuardianColors.Primary) {
     Box(
-        Modifier.size(48.dp).background(tint.copy(alpha = 0.12f), RoundedCornerShape(GuardianRadius.badge)),
+        Modifier.size(40.dp).background(tint.copy(alpha = 0.12f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(24.dp))
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -116,14 +117,22 @@ fun GuardianTopBar(
 ) {
     TopAppBar(
         title = {
-            Text(title, fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleMedium,
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
         navigationIcon = {
             if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(44.dp)
+                        .background(MaterialTheme.colorScheme.surface, CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         },
@@ -157,38 +166,44 @@ fun PremiumButton(
             disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
         ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 4.dp)
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, fontWeight = FontWeight.SemiBold,
+        Text(text, fontWeight = FontWeight.Bold, fontSize = 17.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    OutlinedButton(
+fun SecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    bold: Boolean = false,
+    cornerRadius: Dp = GuardianRadius.button
+) {
+    // Design secondary action: mint fill (#DDF1EE) with deep-teal text
+    // (#0B4F4A); dark theme uses HomeDark #0F3B36 / #7EE8D8 via the scheme.
+    Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(GuardianSpacing.buttonHeight),
-        shape = RoundedCornerShape(GuardianRadius.button),
+        shape = RoundedCornerShape(cornerRadius),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 0.55f else 0.2f)
-        ),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.primary,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
     ) {
-        Text(text, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
+            fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -220,8 +235,9 @@ fun StatusPill(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
+            .height(28.dp)
             .background(color.copy(alpha = 0.13f), RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .padding(horizontal = 10.dp)
             .semantics { contentDescription = text }
     ) {
         if (showDot) {
@@ -231,7 +247,7 @@ fun StatusPill(
         Text(
             text,
             color = color,
-            style = MaterialTheme.typography.labelSmall,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -290,25 +306,22 @@ fun ConnectionIndicator(status: DeviceConnectionStatus) {
     StatusPill(text = label, color = color, showDot = true)
 }
 
-/** Circular gradient avatar showing the first letter of [name]. */
+/** Circular teal avatar showing the first letter of [name] (Main header). */
 @Composable
 fun AvatarInitial(name: String, sizeDp: Int = 48, modifier: Modifier = Modifier) {
     val initial = name.trim().firstOrNull()?.uppercase() ?: "?"
     Box(
         modifier = modifier
             .size(sizeDp.dp)
-            .background(
-                Brush.linearGradient(listOf(GuardianColors.Primary, GuardianColors.PrimaryBright)),
-                CircleShape
-            )
+            .background(MaterialTheme.colorScheme.primary, CircleShape)
             .semantics { contentDescription = name },
         contentAlignment = Alignment.Center
     ) {
         Text(
             initial,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onPrimary,
             fontWeight = FontWeight.Bold,
-            fontSize = (sizeDp / 2.2f).sp
+            fontSize = (sizeDp * 0.41f).sp
         )
     }
 }
@@ -336,16 +349,19 @@ fun QuickControlCard(
     }
     Card(
         modifier = modifier.fillMaxWidth().clickable { onClick() },
-        shape = RoundedCornerShape(GuardianRadius.card),
+        shape = RoundedCornerShape(20.dp),
         colors = guardianCardColors(),
         border = guardianCardBorder(),
         elevation = guardianCardElevation()
     ) {
-        Row(Modifier.padding(GuardianSpacing.cardPadding), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             IconBadge(icon, contentDescription = title)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall,
+                Text(title, fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (desc.isNotBlank()) {
@@ -380,7 +396,8 @@ fun SettingRow(
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 10.dp),
+        modifier = modifier.fillMaxWidth().clickable { onClick() }
+            .heightIn(min = 48.dp).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
@@ -388,8 +405,7 @@ fun SettingRow(
             Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.bodyLarge,
+            Text(title, fontWeight = FontWeight.Medium, fontSize = 15.sp,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotBlank()) {
                 Text(
@@ -415,7 +431,7 @@ fun ProgressRing(
     label: String,
     sublabel: String = "",
     modifier: Modifier = Modifier,
-    sizeDp: Int = 104,
+    sizeDp: Int = 112,
     color: Color = GuardianColors.Primary
 ) {
     val clamped = fraction.coerceIn(0f, 1f)
@@ -440,7 +456,7 @@ fun ProgressRing(
             )
             if (clamped > 0f) {
                 drawArc(
-                    brush = Brush.linearGradient(listOf(GuardianColors.PrimaryBright, color)),
+                    color = color,
                     startAngle = -90f,
                     sweepAngle = 360f * clamped,
                     useCenter = false,
@@ -451,7 +467,7 @@ fun ProgressRing(
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(label, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             if (sublabel.isNotBlank()) {
                 Text(
                     sublabel,
@@ -692,39 +708,37 @@ data class FeatureItem(val title: String, val icon: ImageVector, val onClick: ()
 
 @Composable
 fun FeatureGrid(items: List<FeatureItem>, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items.chunked(3).forEach { rowItems ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 rowItems.forEach { item ->
                     Card(
                         modifier = Modifier.weight(1f).clickable { item.onClick() },
-                        shape = RoundedCornerShape(GuardianRadius.card),
+                        shape = RoundedCornerShape(20.dp),
                         colors = guardianCardColors(),
                         border = guardianCardBorder(),
                         elevation = guardianCardElevation()
                     ) {
                         Column(
-                            Modifier.padding(vertical = 18.dp, horizontal = 8.dp).fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            Modifier.padding(12.dp).fillMaxWidth().heightIn(min = 76.dp)
                         ) {
                             Box(
-                                Modifier.size(52.dp)
+                                Modifier.size(40.dp)
                                     .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     item.icon,
                                     contentDescription = item.title,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(26.dp)
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(8.dp))
                             Text(
                                 item.title,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -761,12 +775,10 @@ fun BarChart(values: List<Long>, labels: List<String>, modifier: Modifier = Modi
                 values.forEachIndexed { index, value ->
                     val barHeight = ((value.toFloat() / maxValue) * (size.height - 16f)).coerceAtLeast(4f)
                     drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            listOf(GuardianColors.PrimaryBright, GuardianColors.Primary)
-                        ),
+                        color = GuardianColors.Primary,
                         topLeft = Offset(index * slotWidth + (slotWidth - barWidth) / 2f, size.height - barHeight),
                         size = Size(barWidth, barHeight),
-                        cornerRadius = CornerRadius(10f, 10f)
+                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                     )
                 }
                 drawLine(
@@ -840,7 +852,7 @@ fun LoadingAnimation(message: String = "Loading…") {
         Modifier.fillMaxWidth().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        CircularProgressIndicator(color = GuardianColors.Primary)
+        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(16.dp))
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -853,15 +865,15 @@ fun EmptyState(title: String, message: String = "", actionText: String? = null, 
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            Modifier.size(72.dp)
+            Modifier.size(64.dp)
                 .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Rounded.Info,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(34.dp)
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(30.dp)
             )
         }
         Spacer(Modifier.height(14.dp))

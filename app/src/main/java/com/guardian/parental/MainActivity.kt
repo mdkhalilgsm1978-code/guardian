@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -143,67 +145,73 @@ fun ModeChooserScreen(
 ) {
     // System back returns to the previous mode instead of trapping here.
     BackHandler(enabled = onBack != null) { onBack?.invoke() }
+    // No dedicated artboard: Login.dc_24 header (84dp teal tile with the
+    // real logo) + Main.dc_29 card/button chrome and tokens.
     Column(
         Modifier.fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Light warm header (design: no dark hero card)
-        GuardianLogo(sizeDp = 96)
-        Spacer(Modifier.height(20.dp))
+        Box(
+            Modifier.size(84.dp)
+                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(26.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            GuardianLogo(sizeDp = 68)
+        }
+        Spacer(Modifier.height(16.dp))
         Text(
             "Safenest",
             color = MaterialTheme.colorScheme.onBackground,
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.3).sp
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             "Safer screens, together.\nChoose whose phone this is.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyMedium
+            fontSize = 15.sp,
+            lineHeight = 22.sp
         )
         if (onBack != null && previousMode != null) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(20.dp))
             SecondaryButton(
-                text = "← Back to ${if (previousMode == "PARENT") "Parent" else "Child"} mode",
+                text = "\u2190 Back to ${if (previousMode == "PARENT") "Parent" else "Child"} mode",
                 onClick = onBack,
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(28.dp))
         SectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(48.dp)
-                        .background(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            RoundedCornerShape(16.dp)
-                        ),
+                    Modifier.size(40.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Rounded.SupervisorAccount,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         "This is the parent's phone",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
                         "See how your family is doing",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
+                        fontSize = 13.sp
                     )
                 }
             }
@@ -211,39 +219,35 @@ fun ModeChooserScreen(
             PremiumButton(
                 text = "I am a Parent",
                 onClick = { onChoose("PARENT") },
-                modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Rounded.SupervisorAccount
+                modifier = Modifier.fillMaxWidth()
             )
         }
         Spacer(Modifier.height(16.dp))
         SectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(48.dp)
-                        .background(
-                            MaterialTheme.colorScheme.secondaryContainer,
-                            RoundedCornerShape(16.dp)
-                        ),
+                    Modifier.size(40.dp)
+                        .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Rounded.ChildCare,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         "This is the child's phone",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
                         "This device, protected together",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
+                        fontSize = 13.sp
                     )
                 }
             }
@@ -251,7 +255,8 @@ fun ModeChooserScreen(
             SecondaryButton(
                 text = "I am a Child",
                 onClick = { onChoose("CHILD") },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                bold = true
             )
         }
     }

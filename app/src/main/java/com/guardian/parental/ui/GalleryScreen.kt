@@ -23,9 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,10 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guardian.core.data.GalleryItem
-import com.guardian.core.designsystem.EmptyState
-import com.guardian.core.designsystem.GuardianColors
-import com.guardian.core.designsystem.PremiumButton
-import com.guardian.core.designsystem.SectionCard
 import com.guardian.core.device.DeviceActions
 import com.guardian.core.logic.Format
 import com.guardian.parental.viewmodel.ParentViewModel
@@ -89,65 +83,52 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
         }
         .sortedByDescending { it.dateAddedMillis }
 
-    ScreenScaffold(title = "Child gallery", onBack = onBack) {
-        Column(
-            Modifier.fillMaxSize().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+    val sn = snPalette()
+    val dev = rememberSnDevice(viewModel)
+    SnScreen(scroll = false) {
+        SnHeader("Gallery", onBack = onBack, eyebrow = dev.label)
             DeviceGateCard(viewModel)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GPill(
                     "${items.size} ITEMS",
-                    if (items.isEmpty()) GuardianColors.Warning else GuardianColors.Success
+                    if (items.isEmpty()) Color(0xFFF59E0B) else Color(0xFF16A34A)
                 )
                 GPill(
                     "${items.count { !it.isVideo }} PHOTOS • ${items.count { it.isVideo }} VIDEOS",
-                    GuardianBlue
+                    sn.primary
                 )
             }
             if (statusMessage != null) {
-                SectionCard {
+                SnCard(radius = 20, padding = 14) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             statusMessage!!,
                             Modifier.weight(1f),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = sn.muted,
                             maxLines = 2, overflow = TextOverflow.Ellipsis
                         )
                         TextButton(onClick = { viewModel.clearStatusMessage() }) { Text("Dismiss") }
                     }
                 }
             }
-            PremiumButton(
+            SnPrimaryButton(
                 text = "Sync gallery",
                 onClick = { viewModel.requestGallerySync() },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = online,
-                icon = Icons.Rounded.Refresh
+                enabled = online
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = filter == GalleryFilter.ALL,
-                    onClick = { filter = GalleryFilter.ALL },
-                    label = { Text("All") }
-                )
-                FilterChip(
-                    selected = filter == GalleryFilter.IMAGES,
-                    onClick = { filter = GalleryFilter.IMAGES },
-                    label = { Text("Images") }
-                )
-                FilterChip(
-                    selected = filter == GalleryFilter.VIDEOS,
-                    onClick = { filter = GalleryFilter.VIDEOS },
-                    label = { Text("Videos") }
-                )
+                SnChip("All", filter == GalleryFilter.ALL) { filter = GalleryFilter.ALL }
+                SnChip("Images", filter == GalleryFilter.IMAGES) { filter = GalleryFilter.IMAGES }
+                SnChip("Videos", filter == GalleryFilter.VIDEOS) { filter = GalleryFilter.VIDEOS }
             }
             if (items.isEmpty() || visible.isEmpty()) {
                 Box(
                     Modifier.weight(1f).fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    EmptyState(if (items.isEmpty()) "No gallery yet" else "Nothing here")
+                    SnEmptyCard(if (items.isEmpty()) "No gallery yet" else "Nothing here",
+                        if (items.isEmpty()) "Sync to load shared photos and videos." else null)
                 }
             } else {
                 LazyVerticalGrid(
@@ -162,7 +143,6 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     }
                 }
             }
-        }
     }
 
     selected?.let { item ->
@@ -174,8 +154,8 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     command.resultText.contains(item.displayName))
         }
         AlertDialog(
-            shape = RoundedCornerShape(24.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(28.dp),
+            containerColor = sn.card,
             onDismissRequest = { selected = null },
             title = { Text(item.displayName) },
             text = {
@@ -184,27 +164,27 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     Text(
                         "${if (item.isVideo) "Video" else "Image"} • ${Format.bytes(item.sizeBytes)} • " +
                             item.mimeType,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = sn.muted
                     )
                     if (item.dateAddedMillis > 0) {
                         Text(
                             "Added " + SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault())
                                 .format(Date(item.dateAddedMillis)),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = sn.muted,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                     if (item.isVideo && item.durationMillis > 0) {
                         Text(
                             "Duration ${formatDuration(item.durationMillis)}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = sn.muted,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                     if (item.sizeBytes > 8L * 1024 * 1024) {
                         Text(
                             "File over 8 MB",
-                            color = MaterialTheme.colorScheme.error,
+                            color = Color(0xFFB4233A),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -258,7 +238,7 @@ private fun GalleryThumb(item: GalleryItem, onClick: () -> Unit, modifier: Modif
         modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(snPalette().soft)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -274,7 +254,7 @@ private fun GalleryThumb(item: GalleryItem, onClick: () -> Unit, modifier: Modif
             Icon(
                 if (item.isVideo) Icons.Rounded.Movie else Icons.Rounded.Image,
                 contentDescription = item.displayName,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = snPalette().muted,
                 modifier = Modifier.size(36.dp)
             )
         }

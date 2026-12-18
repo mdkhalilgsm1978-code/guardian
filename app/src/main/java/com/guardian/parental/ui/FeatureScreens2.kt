@@ -1,6 +1,7 @@
 package com.guardian.parental.ui
 
 import android.Manifest
+import androidx.compose.ui.graphics.Color
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -11,19 +12,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
@@ -64,12 +60,6 @@ import com.guardian.core.call.CallPhase
 import com.guardian.core.data.RemoteCommand
 import com.guardian.core.data.SharedFile
 import com.guardian.core.designsystem.ConfirmationDialog
-import com.guardian.core.designsystem.EmptyState
-import com.guardian.core.designsystem.ErrorState
-import com.guardian.core.designsystem.GuardianColors
-import com.guardian.core.designsystem.PremiumButton
-import com.guardian.core.designsystem.SecondaryButton
-import com.guardian.core.designsystem.SectionCard
 import com.guardian.core.device.DeviceActions
 import com.guardian.core.logic.Format
 import com.guardian.core.ui.queryDisplayName
@@ -117,31 +107,29 @@ fun FilesScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
         }
     }
 
-    ScreenScaffold(title = "Gallery & files", onBack = onBack) {
-        Column(
-            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (error != null) ErrorState(error!!)
-            PremiumButton(
+    val sn = snPalette()
+    val dev = rememberSnDevice(viewModel)
+    SnScreen {
+        SnHeader("Files", onBack = onBack, eyebrow = dev.label)
+            if (error != null) SnEmptyCard("Something went wrong", error!!)
+            SnPrimaryButton(
                 text = "Select file",
                 onClick = { picker.launch(arrayOf("*/*")) },
-                modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Rounded.Folder
+                modifier = Modifier.fillMaxWidth()
             )
             if (files.isEmpty()) {
-                EmptyState("No files")
+                SnEmptyCard("No files", "Files you add here stay on this phone.")
             } else {
                 files.forEach { file ->
-                    SectionCard {
+                    SnCard(radius = 20) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Description, contentDescription = null, tint = GuardianColors.SecondaryAccent)
+                            Icon(Icons.Rounded.Description, contentDescription = null, tint = sn.primary)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(file.displayName, fontWeight = FontWeight.SemiBold)
                                 Text(
                                     "${Format.bytes(file.sizeBytes)} • ${file.mimeType} • ${file.direction}",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = sn.muted,
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -179,13 +167,12 @@ fun FilesScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                                 Icon(Icons.Rounded.Share, contentDescription = "Share")
                             }
                             IconButton(onClick = { pendingDelete = file }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = GuardianColors.Danger)
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = Color(0xFFB4233A))
                             }
                         }
                     }
                 }
             }
-        }
     }
 
     pendingDelete?.let { file ->
@@ -252,16 +239,15 @@ fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit, onOpenFold
         if (!active) audioPlayer.release()
     }
 
-    ScreenScaffold(title = "Screen share", onBack = onBack) {
-        Column(
-            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+    val sn = snPalette()
+    val dev = rememberSnDevice(viewModel)
+    SnScreen {
+        SnHeader("Screen share", onBack = onBack, eyebrow = dev.label)
             StatusMessageCard(viewModel)
             if (!connected || !online) {
                 DeviceGateCard(viewModel)
             }
-            SectionCard {
+            SnCard(radius = 20) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Session", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     GPill(
@@ -273,9 +259,9 @@ fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit, onOpenFold
                             else -> "OFF"
                         },
                         when {
-                            active -> GuardianColors.Success
-                            requested -> GuardianColors.Warning
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            active -> Color(0xFF16A34A)
+                            requested -> Color(0xFFF59E0B)
+                            else -> sn.muted
                         }
                     )
                 }
@@ -293,7 +279,7 @@ fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit, onOpenFold
                     } else {
                         Text(
                             "Loading…",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = sn.muted
                         )
                     }
                     if (audioChunk != null) {
@@ -302,7 +288,7 @@ fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit, onOpenFold
                             Icon(
                                 if (soundOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
                                 contentDescription = null,
-                                tint = GuardianColors.Primary
+                                tint = sn.primary
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
@@ -310,7 +296,7 @@ fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit, onOpenFold
                                 modifier = Modifier.weight(1f),
                                 fontWeight = FontWeight.SemiBold
                             )
-                            SecondaryButton(
+                            SnMintButton(
                                 text = if (soundOn) "Mute" else "Unmute",
                                 onClick = { soundOn = !soundOn },
                                 modifier = Modifier.width(120.dp)
@@ -320,7 +306,7 @@ fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit, onOpenFold
                 }
             }
             if (active || requested) {
-                PremiumButton(
+                SnPrimaryButton(
                     text = if (active) "Stop" else "Cancel request",
                     onClick = {
                         viewModel.stopScreenShare()
@@ -329,23 +315,21 @@ fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit, onOpenFold
                     modifier = Modifier.fillMaxWidth()
                 )
             } else {
-                PremiumButton(
+                SnPrimaryButton(
                     text = "Start screen share",
                     onClick = {
                         viewModel.requestScreenShare()
                         requested = true
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = online,
-                    icon = Icons.Rounded.Visibility
+                    enabled = online
                 )
             }
-            SecondaryButton(
+            SnMintButton(
                 text = "Folder",
                 onClick = onOpenFolder,
                 modifier = Modifier.fillMaxWidth()
             )
-        }
     }
 }
 
@@ -545,16 +529,14 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
         0L
     }
 
-    ScreenScaffold(title = "Voice call", onBack = onBack) {
-        Column(
-            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+    val sn = snPalette()
+    val dev = rememberSnDevice(viewModel)
+    SnScreen {
+        SnHeader("Voice call", onBack = onBack, eyebrow = dev.label)
             DeviceGateCard(viewModel)
             val incoming = incomingCall
             if (incoming != null && callState.phase == CallPhase.IDLE) {
-                SectionCard {
+                SnCard(radius = 20) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.fillMaxWidth()
@@ -562,7 +544,7 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         Icon(
                             Icons.Rounded.Call,
                             contentDescription = null,
-                            tint = GuardianColors.Success,
+                            tint = Color(0xFF16A34A),
                             modifier = Modifier.size(48.dp)
                         )
                         Spacer(Modifier.height(8.dp))
@@ -573,17 +555,16 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         )
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            PremiumButton(
+                            SnPrimaryButton(
                                 text = "Accept",
                                 onClick = {
                                     withMicPermission("ACCEPT:${incoming.callId}") {
                                         executeAccept(incoming.callId)
                                     }
                                 },
-                                modifier = Modifier.weight(1f),
-                                icon = Icons.Rounded.Call
+                                modifier = Modifier.weight(1f)
                             )
-                            SecondaryButton(
+                            SnMintButton(
                                 text = "Reject",
                                 onClick = { viewModel.callEngine.rejectCall(incoming.callId) },
                                 modifier = Modifier.weight(1f)
@@ -593,12 +574,12 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 }
             }
 
-            SectionCard {
+            SnCard(radius = 20) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     Icon(
                         Icons.Rounded.Call,
                         contentDescription = null,
-                        tint = GuardianColors.Accent,
+                        tint = Color(0xFFF59E0B),
                         modifier = Modifier.size(56.dp)
                     )
                     Spacer(Modifier.height(12.dp))
@@ -618,7 +599,7 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     if (callState.phase == CallPhase.CONNECTED) {
                         Text(
                             "${durationSeconds / 60}:${String.format("%02d", durationSeconds % 60)}",
-                            color = GuardianColors.SecondaryAccent,
+                            color = sn.primary,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -629,15 +610,15 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         Text(
                             callState.message,
                             color = if (callState.phase == CallPhase.FAILED) {
-                                GuardianColors.Danger
+                                Color(0xFFB4233A)
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                sn.muted
                             }
                         )
                     }
                     if (permissionMessage != null) {
                         Spacer(Modifier.height(8.dp))
-                        Text(permissionMessage!!, color = GuardianColors.Warning)
+                        Text(permissionMessage!!, color = Color(0xFF8A5200))
                     }
                 }
             }
@@ -653,9 +634,9 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     Icon(
                         if (callState.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
                         contentDescription = if (callState.muted) "Microphone muted" else "Microphone on",
-                        tint = if (callState.muted) GuardianColors.Danger else GuardianColors.Success
+                        tint = if (callState.muted) Color(0xFFB4233A) else Color(0xFF16A34A)
                     )
-                    SecondaryButton(
+                    SnMintButton(
                         text = if (callState.muted) "Unmute" else "Mute",
                         onClick = { viewModel.callEngine.setMuted(!callState.muted) },
                         modifier = Modifier.weight(1f)
@@ -664,28 +645,24 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             }
 
             when (callState.phase) {
-                CallPhase.IDLE, CallPhase.ENDED, CallPhase.FAILED -> PremiumButton(
+                CallPhase.IDLE, CallPhase.ENDED, CallPhase.FAILED -> SnPrimaryButton(
                     text = "Start call",
                     onClick = { withMicPermission("START") { executeStart() } },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = online,
-                    icon = Icons.Rounded.Call
+                    enabled = online
                 )
                 CallPhase.RINGING_OUT, CallPhase.RINGING_IN, CallPhase.CONNECTING ->
-                    PremiumButton(
+                    SnPrimaryButton(
                         text = "Cancel call",
                         onClick = { viewModel.callEngine.endCall() },
-                        modifier = Modifier.fillMaxWidth(),
-                        icon = Icons.Rounded.CallEnd
+                        modifier = Modifier.fillMaxWidth()
                     )
-                CallPhase.CONNECTED -> PremiumButton(
+                CallPhase.CONNECTED -> SnPrimaryButton(
                     text = "End call",
                     onClick = { viewModel.callEngine.endCall() },
-                    modifier = Modifier.fillMaxWidth(),
-                    icon = Icons.Rounded.CallEnd
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-        }
     }
 }
 
@@ -725,26 +702,25 @@ fun CommandsScreen(
         if (terminalKeys.isNotEmpty()) viewModel.markCommandHistorySeen()
     }
 
-    ScreenScaffold(title = "Commands", onBack = onBack) {
-        Column(
-            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+    val sn = snPalette()
+    val dev = rememberSnDevice(viewModel)
+    SnScreen {
+        SnHeader("Commands", onBack = onBack, eyebrow = dev.label)
             DeviceGateCard(viewModel)
             if (statusMessage != null) {
-                SectionCard { Text(statusMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                SnCard(radius = 20) { Text(statusMessage!!, color = sn.muted) }
             }
-            SectionCard {
+            SnCard(radius = 20) {
                 Text("Actions", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SecondaryButton(
+                    SnMintButton(
                         text = "Flashlight on",
                         onClick = { viewModel.flashlight(true) },
                         modifier = Modifier.weight(1f),
                         enabled = online
                     )
-                    SecondaryButton(
+                    SnMintButton(
                         text = "Flashlight off",
                         onClick = { viewModel.flashlight(false) },
                         modifier = Modifier.weight(1f),
@@ -753,13 +729,13 @@ fun CommandsScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SecondaryButton(
+                    SnMintButton(
                         text = "Screenshot",
                         onClick = { viewModel.requestScreenshot() },
                         modifier = Modifier.weight(1f),
                         enabled = online
                     )
-                    SecondaryButton(
+                    SnMintButton(
                         text = "Photo",
                         onClick = { cameraChoice = "photo" },
                         modifier = Modifier.weight(1f),
@@ -768,13 +744,13 @@ fun CommandsScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SecondaryButton(
+                    SnMintButton(
                         text = "Video",
                         onClick = { cameraChoice = "video" },
                         modifier = Modifier.weight(1f),
                         enabled = online
                     )
-                    SecondaryButton(
+                    SnMintButton(
                         text = "Gallery sync",
                         onClick = { viewModel.requestGallerySync() },
                         modifier = Modifier.weight(1f),
@@ -782,11 +758,11 @@ fun CommandsScreen(
                     )
                 }
             }
-            SectionCard {
+            SnCard(radius = 20) {
                 Text("Call a number", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(14.dp),
                     value = dialNumber,
                     onValueChange = { dialNumber = it.filter { c -> c.isDigit() || c == '+' || c == ' ' || c == '-' } },
                     label = { Text("Phone number") },
@@ -795,13 +771,13 @@ fun CommandsScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PremiumButton(
+                    SnPrimaryButton(
                         text = "Call",
                         onClick = { viewModel.requestDial(dialNumber) },
                         modifier = Modifier.weight(1f),
                         enabled = online
                     )
-                    SecondaryButton(
+                    SnMintButton(
                         text = "Save as my number",
                         onClick = { viewModel.setParentPhone(dialNumber) },
                         modifier = Modifier.weight(1f)
@@ -809,25 +785,25 @@ fun CommandsScreen(
                 }
                 if (!parentPhone.isNullOrBlank()) {
                     Spacer(Modifier.height(8.dp))
-                    SecondaryButton(
+                    SnMintButton(
                         text = "Call me ($parentPhone)",
                         onClick = { viewModel.requestDial(parentPhone!!) },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
-            SectionCard {
+            SnCard(radius = 20) {
                 Text("Message", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(14.dp),
                     value = messageText, onValueChange = { messageText = it },
                     label = { Text("Message") },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = online
                 )
                 Spacer(Modifier.height(8.dp))
-                PremiumButton(
+                SnPrimaryButton(
                     text = "Send",
                     onClick = {
                         if (messageText.isNotBlank()) {
@@ -839,43 +815,43 @@ fun CommandsScreen(
                     enabled = online
                 )
             }
-            SectionCard {
+            SnCard(radius = 20) {
                 Text("Reminder", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(14.dp),
                     value = reminderText, onValueChange = { reminderText = it },
                     label = { Text("Reminder text") },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = online
                 )
                 Spacer(Modifier.height(8.dp))
-                SecondaryButton(
+                SnMintButton(
                     text = "Send reminder",
                     onClick = { viewModel.sendCommand("REMINDER", reminderText) },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = online
                 )
             }
-            SecondaryButton(
+            SnMintButton(
                 text = "Alert sound",
                 onClick = { viewModel.sendCommand("PLAY_ALERT", "alert") },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = online
             )
-            SecondaryButton(
+            SnMintButton(
                 text = "Location",
                 onClick = { viewModel.sendCommand("REQUEST_LOCATION", "location") },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = online
             )
-            SecondaryButton(
+            SnMintButton(
                 text = "Device status",
                 onClick = { viewModel.sendCommand("REQUEST_STATUS", "status") },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = online
             )
-            SecondaryButton(
+            SnMintButton(
                 text = "Sync",
                 onClick = { viewModel.sendCommand("REQUEST_SYNC", "sync") },
                 modifier = Modifier.fillMaxWidth(),
@@ -889,7 +865,7 @@ fun CommandsScreen(
                     modifier = Modifier.weight(1f)
                 )
                 if (commands.isNotEmpty()) {
-                    SecondaryButton(
+                    SnMintButton(
                         text = "Clear",
                         onClick = { viewModel.clearCommandHistory() }
                     )
@@ -899,20 +875,20 @@ fun CommandsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GPill(
                         "${visibleCommands.count { it.status == "Pending" || it.status == "Processing" }} PENDING",
-                        GuardianColors.Warning
+                        Color(0xFFF59E0B)
                     )
                     GPill(
                         "${visibleCommands.count { it.status == "Completed" }} COMPLETED",
-                        GuardianColors.Success
+                        Color(0xFF16A34A)
                     )
                     GPill(
                         "${visibleCommands.count { it.status == "Failed" }} FAILED",
-                        GuardianColors.Danger
+                        Color(0xFFB4233A)
                     )
                 }
             }
             if (visibleCommands.isEmpty()) {
-                Text("No commands", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("No commands", color = sn.muted)
             } else {
                 visibleCommands.forEach { command ->
                     CommandHistoryItem(command = command, viewModel = viewModel)
@@ -936,6 +912,7 @@ fun CommandsScreen(
 
 @Composable
 private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewModel) {
+    val sn = snPalette()
     val payloadParts = command.payload.split("|")
     val isGalleryVideo = command.type == "GALLERY_DOWNLOAD" && payloadParts.getOrNull(1) == "1"
     val urlPath = command.resultUrl.substringBefore("?").lowercase()
@@ -971,20 +948,20 @@ private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewMode
         }
     }
 
-    SectionCard {
+    SnCard(radius = 20) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(command.type, fontWeight = FontWeight.SemiBold)
                 if (command.payload.isNotBlank()) {
                     Text(
                         command.payload,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = sn.muted,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
                 Text(
                     Format.relativeTime(command.createdAtMillis, System.currentTimeMillis()),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = sn.muted,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
@@ -994,14 +971,14 @@ private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewMode
                     Icon(
                         Icons.Rounded.Delete,
                         contentDescription = "Delete from history",
-                        tint = MaterialTheme.colorScheme.error
+                        tint = Color(0xFFB4233A)
                     )
                 }
             }
         }
         if (command.resultText.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
-            Text(command.resultText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(command.resultText, color = sn.muted)
         }
         if (isImageResult) {
             val bitmapState by produceState<Pair<Boolean, Bitmap?>>(
@@ -1012,12 +989,12 @@ private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewMode
             val (loadingBitmap, preview) = bitmapState
             if (loadingBitmap) {
                 Spacer(Modifier.height(12.dp))
-                Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Loading…", color = sn.muted)
             } else if (preview == null) {
                 Spacer(Modifier.height(12.dp))
                 Text(
                     "Could not load image",
-                    color = MaterialTheme.colorScheme.error
+                    color = Color(0xFFB4233A)
                 )
             }
             if (preview != null) {
@@ -1034,13 +1011,12 @@ private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewMode
         }
         if (command.resultUrl.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
-            SecondaryButton(
+            SnMintButton(
                 text = if (looksLikeVideo) "Download video" else "Download",
                 onClick = {
                     viewModel.downloadResult(command.resultUrl, downloadName, downloadMime)
                 },
                 modifier = Modifier.fillMaxWidth()
             )
-        }
     }
 }

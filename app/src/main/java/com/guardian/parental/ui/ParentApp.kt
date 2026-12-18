@@ -1,21 +1,25 @@
 package com.guardian.parental.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.FolderShared
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,9 +30,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -38,7 +47,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.guardian.core.designsystem.GuardianTopBar
 import com.guardian.core.ui.LegalScreen
 import com.guardian.core.ui.MessagesScreen
 import com.guardian.core.ui.PRIVACY_POLICY_TEXT
@@ -82,10 +90,12 @@ object Routes {
     const val CHILDREN = "children"
     const val EDIT_PROFILE = "edit_profile"
     const val APP_UPDATE = "app_update"
+    const val BEDTIME = "bedtime"
 }
 
 private val bottomRoutes = listOf(
-    Routes.HOME, Routes.DEVICES, Routes.FOLDER, Routes.PROFILE
+    Routes.HOME, Routes.DEVICES, Routes.FOLDER, Routes.ALERTS,
+    Routes.NOTIFICATIONS, Routes.PROFILE
 )
 
 @Composable
@@ -158,55 +168,56 @@ fun ParentApp(viewModel: ParentViewModel) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val itemColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = GuardianBlue,
-        selectedTextColor = GuardianBlue,
-        indicatorColor = GuardianBlue.copy(alpha = 0.16f),
-        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    val sn = snPalette()
 
     Scaffold(
+        containerColor = sn.bg,
         bottomBar = {
             if (currentRoute in bottomRoutes) {
+                // Design bottom nav: white radius-28 bar, mint selected pill.
                 Box(
-                    Modifier
-                        .background(MaterialTheme.colorScheme.background)
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                    Modifier.background(sn.bg)
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
                 ) {
-                    NavigationBar(
-                        modifier = Modifier.clip(RoundedCornerShape(24.dp)),
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(sn.card)
+                            .border(1.dp, sn.border, RoundedCornerShape(28.dp))
+                            .padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        NavigationBarItem(
+                        SfNavItem(
+                            label = tr(lang, "nav_home", "Home", "হোম"),
+                            icon = Icons.Rounded.Home,
                             selected = currentRoute == Routes.HOME,
-                            onClick = { navController.navigateTopLevel(Routes.HOME) },
-                            icon = { Icon(Icons.Rounded.Home, contentDescription = "Home") },
-                            label = { Text(tr(lang, "nav_home", "Home", "হোম")) },
-                            colors = itemColors
-                        )
-                        NavigationBarItem(
+                            modifier = Modifier.weight(1f)
+                        ) { navController.navigateTopLevel(Routes.HOME) }
+                        SfNavItem(
+                            label = tr(lang, "nav_devices", "Devices", "ডিভাইস"),
+                            icon = Icons.Rounded.Smartphone,
                             selected = currentRoute == Routes.DEVICES,
-                            onClick = { navController.navigateTopLevel(Routes.DEVICES) },
-                            icon = { Icon(Icons.Rounded.Devices, contentDescription = "Devices") },
-                            label = { Text(tr(lang, "nav_devices", "Devices", "ডিভাইস")) },
-                            colors = itemColors
-                        )
-                        NavigationBarItem(
+                            modifier = Modifier.weight(1f)
+                        ) { navController.navigateTopLevel(Routes.DEVICES) }
+                        SfNavItem(
+                            label = tr(lang, "nav_shared", "Shared", "শেয়ার্ড"),
+                            icon = Icons.Rounded.Folder,
                             selected = currentRoute == Routes.FOLDER,
-                            onClick = { navController.navigateTopLevel(Routes.FOLDER) },
-                            icon = { Icon(Icons.Rounded.FolderShared, contentDescription = "Shared") },
-                            label = { Text(tr(lang, "nav_shared", "Shared", "শেয়ার্ড")) },
-                            colors = itemColors
-                        )
-                        NavigationBarItem(
+                            modifier = Modifier.weight(1f)
+                        ) { navController.navigateTopLevel(Routes.FOLDER) }
+                        SfNavItem(
+                            label = tr(lang, "nav_alerts", "Alerts", "সতর্কতা"),
+                            icon = Icons.Rounded.Notifications,
+                            selected = currentRoute == Routes.ALERTS ||
+                                currentRoute == Routes.NOTIFICATIONS,
+                            modifier = Modifier.weight(1f)
+                        ) { navController.navigateTopLevel(Routes.ALERTS) }
+                        SfNavItem(
+                            label = tr(lang, "nav_profile", "Profile", "প্রোফাইল"),
+                            icon = Icons.Rounded.Person,
                             selected = currentRoute == Routes.PROFILE,
-                            onClick = { navController.navigateTopLevel(Routes.PROFILE) },
-                            icon = { Icon(Icons.Rounded.Person, contentDescription = "Profile") },
-                            label = { Text(tr(lang, "nav_profile", "Profile", "প্রোফাইল")) },
-                            colors = itemColors
-                        )
+                            modifier = Modifier.weight(1f)
+                        ) { navController.navigateTopLevel(Routes.PROFILE) }
                     }
                 }
             }
@@ -263,7 +274,7 @@ fun ParentApp(viewModel: ParentViewModel) {
                 DevicesScreen(viewModel = viewModel, navigate = { navController.navigate(it) })
             }
             composable(Routes.FOLDER) {
-                FolderScreen(viewModel = viewModel)
+                FolderScreen(viewModel = viewModel, navigate = { navController.navigate(it) })
             }
             composable(Routes.REPORTS) {
                 ReportsScreen(viewModel = viewModel, navigate = { navController.navigate(it) }, onBack = { navController.popBackStack() })
@@ -292,7 +303,7 @@ fun ParentApp(viewModel: ParentViewModel) {
                 NotificationsCenterScreen(viewModel = viewModel, navigate = { navController.navigate(it) }, onBack = { navController.popBackStack() })
             }
             composable(Routes.ALERTS) {
-                NotificationsCenterScreen(viewModel = viewModel, navigate = { navController.navigate(it) }, onBack = { navController.popBackStack() })
+                NotificationsCenterScreen(viewModel = viewModel, navigate = { navController.navigate(it) }, onBack = null)
             }
             composable(Routes.PROFILE) {
                 SettingsScreen(
@@ -332,7 +343,14 @@ fun ParentApp(viewModel: ParentViewModel) {
                 LocationSafetyScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
             }
             composable(Routes.SCREEN_TIME) {
-                ScreenTimeScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+                ScreenTimeScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    navigate = { navController.navigate(it) }
+                )
+            }
+            composable(Routes.BEDTIME) {
+                BedtimeScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
             }
             composable(Routes.APPS) {
                 AppsScreen(
@@ -466,8 +484,37 @@ fun ScreenScaffold(
     onBack: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    Column {
-        GuardianTopBar(title = title, onBack = onBack)
-        content()
+    val sn = snPalette()
+    Column(Modifier.fillMaxSize().background(sn.bg)) {
+        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp)) {
+            SnHeader(title = title, onBack = onBack)
+        }
+        Box(Modifier.weight(1f)) {
+            content()
+        }
+    }
+}
+
+/** One design bottom-nav item: 22dp icon, 11sp label, mint selected pill. */
+@Composable
+private fun SfNavItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val sn = snPalette()
+    val fg = if (selected) sn.deep else sn.muted
+    Column(
+        modifier.clip(RoundedCornerShape(20.dp))
+            .background(if (selected) sn.mint else Color.Transparent)
+            .clickable { onClick() }
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(22.dp))
+        Text(label, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }

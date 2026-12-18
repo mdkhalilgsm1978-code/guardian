@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -109,29 +110,55 @@ fun SplashScreen(subtitle: String) {
         label = "splashAlpha"
     )
     LaunchedEffect(Unit) { started = true }
-    // Light warm splash (design). `subtitle` is kept for call-site
-    // compatibility; the design tagline is always shown.
+    // Splash.dc_33 exactly: deep-teal #0B4F4A ground (both themes),
+    // white 116dp / radius-34 tile holding the real Safenest logo,
+    // 34sp name, #BFE3DE tagline, version 36dp from the bottom.
+    // `subtitle` is kept for call-site compatibility; the design
+    // tagline is always shown. Version is the real installed
+    // versionName (design artboard shows a placeholder 2.0.0).
+    val context = LocalContext.current
+    val versionName = remember(context) {
+        try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        } catch (e: Exception) {
+            null
+        } ?: "1.6.2"
+    }
     Box(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .padding(20.dp),
+        Modifier.fillMaxSize().background(GuardianColors.DeepTeal).padding(28.dp),
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.alpha(alpha).scale(scale)) {
-            GuardianLogo(sizeDp = 120)
-            Spacer(Modifier.height(24.dp))
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier.alpha(alpha).scale(scale)
+        ) {
+            Box(
+                Modifier.size(116.dp)
+                    .background(Color.White, RoundedCornerShape(34.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                GuardianLogo(sizeDp = 96)
+            }
             Text(
                 "Safenest",
-                color = MaterialTheme.colorScheme.onBackground,
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Bold
+                color = Color.White,
+                fontSize = 34.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.34).sp
             )
-            Spacer(Modifier.height(8.dp))
             Text(
                 "Safer screens, together",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium
+                color = Color(0xFFBFE3DE),
+                fontSize = 16.sp
             )
         }
+        Text(
+            "Version $versionName",
+            color = Color(0xFF9CCFC8),
+            fontSize = 12.sp,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
+        )
     }
 }
 

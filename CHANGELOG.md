@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.7.0 — Exact design match (versionCode 14)
+- Every screen rebuilt to the uploaded Safenest design files
+  (25 artboards): Splash, Login, Create account, Forgot, Home,
+  Home empty, Home dark, Devices, Shared, Shared empty, Profile,
+  Children, Activity log, Edit profile, Update, Pairing, App rules,
+  Bedtime, Safe zones, Reports, Alerts, Ask/Sign-out/Unpair/Limit
+  sheets. Tokens: bg #F4F8F7, teal #0F766E/#0B4F4A, mint #DDF1EE,
+  orange #F59E0B, 5-tab bottom nav with Alerts.
+- New App rules + Bedtime screens and Daily limit sheet, wired to
+  real app-block/schedule/limit rules. No fake controls: design
+  items without backend (Google sign-in, lock-screen command,
+  per-day bedtime, school/weekend limits, co-parent invite,
+  delete account) omitted or honest info sheets.
+- 1.6.2 (versionCode 13): in-app logo file renamed safenest_logo
+  so the new teal logo ships in the APK (old blue logo removed).
+
 ## 1.6.1 — Safenest UI audit (versionCode 12)
 - Mode chooser + splash: dark hero/gradient removed, light warm
   background, new teal logo, Safenest name/tagline, white 24dp

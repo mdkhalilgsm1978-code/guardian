@@ -1,6 +1,9 @@
 package com.guardian.parental.ui
 
 import android.content.Intent
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,11 +45,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.guardian.core.designsystem.GuardianColors
 import com.guardian.core.designsystem.GuardianLogo
-import com.guardian.core.designsystem.PremiumButton
-import com.guardian.core.designsystem.SecondaryButton
-import com.guardian.core.designsystem.SectionCard
 import com.guardian.core.device.ChecklistKeys
 import com.guardian.core.security.BiometricHelper
 import com.guardian.core.update.UpdateChecker
@@ -86,8 +85,10 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
         if (biometricAvailable) tryBiometric()
     }
 
+    val sn = snPalette()
     Column(
-        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().background(sn.bg).padding(16.dp)
+            .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -95,20 +96,19 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
         Spacer(Modifier.height(16.dp))
         Icon(
             Icons.Rounded.Lock, contentDescription = null,
-            tint = GuardianColors.Primary, modifier = Modifier.size(28.dp)
+            tint = sn.primary, modifier = Modifier.size(28.dp)
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Safenest is locked",
-            style = MaterialTheme.typography.headlineSmall,
+            "Safenest is locked", color = sn.ink, fontSize = 24.sp,
             fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.height(6.dp))
-        Text("Enter PIN", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Enter PIN", color = sn.muted, fontSize = 15.sp)
         Spacer(Modifier.height(20.dp))
         if (!forgotMode) {
             OutlinedTextField(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
                 value = pin,
                 onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8) },
                 label = { Text("App-lock PIN") },
@@ -118,7 +118,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(12.dp))
-            PremiumButton(
+            SnPrimaryButton(
                 text = "Unlock",
                 onClick = {
                     viewModel.verifyParentLockPin(pin) { ok ->
@@ -131,12 +131,11 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
                         }
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Rounded.Lock
+                modifier = Modifier.fillMaxWidth()
             )
             if (biometricAvailable) {
                 Spacer(Modifier.height(8.dp))
-                SecondaryButton(
+                SnMintButton(
                     text = "Use fingerprint / face",
                     onClick = { tryBiometric() },
                     modifier = Modifier.fillMaxWidth()
@@ -147,10 +146,10 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
                 Text("Forgot PIN?")
             }
         } else {
-            Text("Account password + new PIN", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Account password + new PIN", color = sn.muted, fontSize = 15.sp)
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
                 value = password,
                 onValueChange = { password = it },
                 label = { Text("Account password") },
@@ -161,7 +160,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
                 value = newPin,
                 onValueChange = { newPin = it.filter { c -> c.isDigit() }.take(8) },
                 label = { Text("New PIN (4-8 digits)") },
@@ -171,7 +170,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(12.dp))
-            PremiumButton(
+            SnPrimaryButton(
                 text = if (busy) "Checking…" else "Reset PIN and unlock",
                 onClick = {
                     busy = true
@@ -195,7 +194,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
         }
         if (message != null) {
             Spacer(Modifier.height(12.dp))
-            SectionCard { Text(message!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            SnCard(radius = 20, padding = 14) { Text(message!!, color = sn.muted, fontSize = 14.sp) }
         }
     }
 }
@@ -223,11 +222,12 @@ fun UpdateBanner(viewModel: ParentViewModel, onOpenUpdate: (() -> Unit)? = null)
     val available by viewModel.updateAvailable.collectAsStateWithLifecycle()
     val info by viewModel.updateInfo.collectAsStateWithLifecycle()
     if (!available || info == null) return
-    SectionCard(onClick = onOpenUpdate) {
+    val sn = snPalette()
+    SnCard(radius = 20, padding = 14, onClick = onOpenUpdate) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Rounded.SystemUpdate, contentDescription = null,
-                tint = GuardianColors.Primary, modifier = Modifier.size(26.dp)
+                tint = sn.primary, modifier = Modifier.size(26.dp)
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -237,19 +237,19 @@ fun UpdateBanner(viewModel: ParentViewModel, onOpenUpdate: (() -> Unit)? = null)
                 )
                 Text(
                     "Current v${viewModel.appVersionName}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = sn.muted,
                     style = MaterialTheme.typography.bodySmall
                 )
             }
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PremiumButton(
+            SnPrimaryButton(
                 text = "Download update",
                 onClick = { openUpdateDownload(context, viewModel) },
                 modifier = Modifier.weight(1f)
             )
-            SecondaryButton(
+            SnMintButton(
                 text = "Later",
                 onClick = { viewModel.dismissUpdateBanner() },
                 modifier = Modifier.weight(1f)
@@ -268,7 +268,7 @@ fun ChecklistTicks(items: Map<String, Boolean>?, updatedAtMillis: Long) {
     if (items == null) {
         Text(
             "Setup checklist: unknown",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = sn.muted,
             style = MaterialTheme.typography.bodySmall
         )
         return
@@ -293,7 +293,7 @@ fun ChecklistTicks(items: Map<String, Boolean>?, updatedAtMillis: Long) {
         )
         Text(
             if (expanded) "Hide" else "Show",
-            color = MaterialTheme.colorScheme.primary,
+            color = sn.deep,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold
         )
@@ -310,8 +310,7 @@ fun ChecklistTicks(items: Map<String, Boolean>?, updatedAtMillis: Long) {
                 if (ok) Icons.Rounded.CheckCircle
                 else Icons.Rounded.RadioButtonUnchecked,
                 contentDescription = if (ok) "Done" else "Not done",
-                tint = if (ok) GuardianColors.Success
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (ok) Color(0xFF16A34A) else sn.muted,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(Modifier.width(8.dp))
@@ -323,8 +322,7 @@ fun ChecklistTicks(items: Map<String, Boolean>?, updatedAtMillis: Long) {
                 } else {
                     title
                 },
-                color = if (ok) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (ok) sn.ink else sn.muted,
                 style = MaterialTheme.typography.bodySmall
             )
         }
