@@ -265,6 +265,7 @@ fun UpdateBanner(viewModel: ParentViewModel, onOpenUpdate: (() -> Unit)? = null)
  */
 @Composable
 fun ChecklistTicks(items: Map<String, Boolean>?, updatedAtMillis: Long) {
+    val sn = snPalette()
     if (items == null) {
         Text(
             "Setup checklist: unknown",
