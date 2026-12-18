@@ -98,7 +98,7 @@ private fun IconBadge(icon: ImageVector, contentDescription: String?, tint: Colo
 @Composable
 fun GuardianLogo(modifier: Modifier = Modifier, sizeDp: Int = 72) {
     Image(
-        painter = painterResource(com.guardian.core.R.drawable.guardian_logo),
+        painter = painterResource(com.guardian.core.R.drawable.safenest_logo),
         contentDescription = "Safenest logo",
         contentScale = ContentScale.Crop,
         modifier = modifier.size(sizeDp.dp)
