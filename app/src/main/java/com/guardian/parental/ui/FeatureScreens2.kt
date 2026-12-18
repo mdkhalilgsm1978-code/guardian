@@ -895,7 +895,6 @@ fun CommandsScreen(
                 }
             }
         }
-    }
 
     cameraChoice?.let { kind ->
         CameraChoiceDialog(
