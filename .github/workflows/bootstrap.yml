@@ -3,7 +3,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-  workflows: write
 jobs:
   bootstrap:
     runs-on: ubuntu-latest
@@ -13,6 +12,9 @@ jobs:
         run: |
           set -e
           ls -la
+          mkdir -p /tmp/saved_workflows
+          cp -a .github/workflows/android.yml /tmp/saved_workflows/android.yml
+          cp -a .github/workflows/bootstrap.yml /tmp/saved_workflows/bootstrap.yml
           rm -rf .github
           unzip -q guardian-src.zip -d _unzipped
           first=$(find _unzipped -maxdepth 1 -mindepth 1 | head -n 1)
@@ -27,7 +29,10 @@ jobs:
           echo "--- android.yml from zip ---"
           cat .github/workflows/android.yml || true
           echo "--- end android.yml ---"
-          rm -f guardian-src.zip .github/workflows/bootstrap.yml
+          mkdir -p .github/workflows
+          cp -a /tmp/saved_workflows/android.yml .github/workflows/android.yml
+          cp -a /tmp/saved_workflows/bootstrap.yml .github/workflows/bootstrap.yml
+          rm -f guardian-src.zip
           rm -rf _unzipped
           git add -A
           git status --short
