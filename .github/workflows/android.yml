@@ -75,3 +75,4 @@ jobs:
         files: |
           Guardian.apk
           Guardian-debug.apk
+# Safenest v1.6.1 restored android.yml
