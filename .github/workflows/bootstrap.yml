@@ -40,5 +40,5 @@ jobs:
           if git diff --cached --quiet; then echo "Nothing to commit"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git commit -m "Safenest v1.6.2 logo fix"
+          git commit -m "Safenest v1.7.0 full UI from design files"
           git push origin HEAD:main
