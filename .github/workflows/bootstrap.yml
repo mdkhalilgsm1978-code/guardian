@@ -31,7 +31,12 @@ jobs:
           cat .github/workflows/android.yml || true
           echo "--- end android.yml ---"
           mkdir -p .github/workflows
-          cp -a /tmp/saved_workflows/android.yml .github/workflows/android.yml
+          if [ ! -f .github/workflows/android.yml ]; then
+            echo "No android.yml in zip, using saved fallback"
+            cp -a /tmp/saved_workflows/android.yml .github/workflows/android.yml
+          else
+            echo "Using NEW android.yml from zip"
+          fi
           cp -a /tmp/saved_workflows/bootstrap.yml .github/workflows/bootstrap.yml
           rm -f guardian-src.zip
           rm -rf _unzipped
@@ -40,5 +45,5 @@ jobs:
           if git diff --cached --quiet; then echo "Nothing to commit"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git commit -m "Safenest v1.7.0 full UI from design files"
+          git commit -m "Safenest v1.7.1 apk name"
           git push origin HEAD:main
