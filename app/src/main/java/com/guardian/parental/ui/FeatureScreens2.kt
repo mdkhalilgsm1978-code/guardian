@@ -1019,3 +1019,5 @@ private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewMode
             )
     }
 }
+
+}
