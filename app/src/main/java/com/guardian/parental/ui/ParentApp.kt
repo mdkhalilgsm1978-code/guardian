@@ -172,7 +172,7 @@ fun ParentApp(viewModel: ParentViewModel) {
                 Box(
                     Modifier
                         .background(MaterialTheme.colorScheme.background)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
                 ) {
                     NavigationBar(
                         modifier = Modifier.clip(RoundedCornerShape(24.dp)),
@@ -266,7 +266,7 @@ fun ParentApp(viewModel: ParentViewModel) {
                 FolderScreen(viewModel = viewModel)
             }
             composable(Routes.REPORTS) {
-                ReportsScreen(viewModel = viewModel, navigate = { navController.navigate(it) })
+                ReportsScreen(viewModel = viewModel, navigate = { navController.navigate(it) }, onBack = { navController.popBackStack() })
             }
             composable(Routes.ACTIVITY) {
                 ActivityLogScreen(
@@ -289,10 +289,10 @@ fun ParentApp(viewModel: ParentViewModel) {
                 AppUpdateScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
             }
             composable(Routes.NOTIFICATIONS) {
-                NotificationsCenterScreen(viewModel = viewModel, navigate = { navController.navigate(it) })
+                NotificationsCenterScreen(viewModel = viewModel, navigate = { navController.navigate(it) }, onBack = { navController.popBackStack() })
             }
             composable(Routes.ALERTS) {
-                NotificationsCenterScreen(viewModel = viewModel, navigate = { navController.navigate(it) })
+                NotificationsCenterScreen(viewModel = viewModel, navigate = { navController.navigate(it) }, onBack = { navController.popBackStack() })
             }
             composable(Routes.PROFILE) {
                 SettingsScreen(

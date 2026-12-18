@@ -99,8 +99,8 @@ fun VisibleCameraCapture(
     }
     if (!autoApproved) {
         Box(
-            Modifier.padding(12.dp)
-                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
+            Modifier.padding(20.dp)
+                .background(Color(0xFF0B4F4A).copy(alpha = 0.78f), RoundedCornerShape(50))
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Text("Safenest camera", color = Color.White)

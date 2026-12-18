@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -159,7 +160,7 @@ fun SetupChecklistScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
                 // List first: on Realme/Oppo the per-app request intent
                 // opens "Battery details", where "No restrictions" does
                 // NOT set the Android whitelist, so the tick never came.
-                // The list lets the user pick Guardian > Don't optimize
+                // The list lets the user pick Safenest > Don't optimize
                 // where the OEM exposes it; the request intent is the
                 // fallback, and "I did this" covers OEMs hiding both.
                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
@@ -194,7 +195,7 @@ fun SetupChecklistScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         GuardianTopBar(title = "Setup checklist", onBack = onBack)
         Column(
-            Modifier.fillMaxSize().padding(16.dp)
+            Modifier.fillMaxSize().padding(20.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -282,6 +283,8 @@ fun SetupChecklistScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
 
     if (showAdminConsent) {
         AlertDialog(
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { showAdminConsent = false },
             title = { Text("Uninstall protection") },
             text = { Text("Android device admin") },
@@ -324,12 +327,15 @@ fun AdminOffGateDialog(
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         title = { Text("Parent PIN needed") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Parent PIN")
                 OutlinedTextField(
+                    shape = RoundedCornerShape(18.dp),
                     value = pin,
                     onValueChange = { pin = it.filter { c -> c.isDigit() }.take(6) },
                     label = { Text("Parent PIN") },
@@ -418,6 +424,8 @@ fun UninstallProtectionCard(viewModel: ChildViewModel) {
 
     if (showConsent) {
         AlertDialog(
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { showConsent = false },
             title = { Text("Uninstall protection") },
             text = { Text("Android device admin") },

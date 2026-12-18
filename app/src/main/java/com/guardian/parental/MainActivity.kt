@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,8 +33,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -43,7 +40,6 @@ import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guardian.core.data.GuardianPreferences
-import com.guardian.core.designsystem.GuardianColors
 import com.guardian.core.designsystem.GuardianLogo
 import com.guardian.core.designsystem.GuardianTheme
 import com.guardian.core.designsystem.PremiumButton
@@ -71,7 +67,7 @@ class GuardianApp : Application() {
 }
 
 /**
- * One Guardian app, two modes. First launch asks "I am a Parent" or
+ * One Safenest app, two modes. First launch asks "I am a Parent" or
  * "I am a Child" and stores the choice; Settings in both modes has
  * "Switch mode" which clears the choice and returns to this chooser.
  * Install the same APK on both phones and pick the right mode on each.
@@ -148,40 +144,29 @@ fun ModeChooserScreen(
     // System back returns to the previous mode instead of trapping here.
     BackHandler(enabled = onBack != null) { onBack?.invoke() }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Navy gradient hero
-        Box(
-            Modifier.fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(GuardianColors.DarkCardElevated, GuardianColors.DarkNavy)
-                    ),
-                    RoundedCornerShape(24.dp)
-                )
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                GuardianLogo(sizeDp = 96)
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    "GUARDIAN",
-                    color = Color.White,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Choose mode",
-                    color = GuardianColors.SecondaryText,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
+        // Light warm header (design: no dark hero card)
+        GuardianLogo(sizeDp = 96)
+        Spacer(Modifier.height(20.dp))
+        Text(
+            "Safenest",
+            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Safer screens, together.\nChoose whose phone this is.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium
+        )
         if (onBack != null && previousMode != null) {
             Spacer(Modifier.height(16.dp))
             SecondaryButton(
@@ -195,13 +180,16 @@ fun ModeChooserScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(48.dp)
-                        .background(GuardianColors.Primary.copy(alpha = 0.12f), CircleShape),
+                        .background(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            RoundedCornerShape(16.dp)
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Rounded.SupervisorAccount,
                         contentDescription = null,
-                        tint = GuardianColors.Primary,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -213,7 +201,7 @@ fun ModeChooserScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "Parent",
+                        "See how your family is doing",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -232,13 +220,16 @@ fun ModeChooserScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(48.dp)
-                        .background(GuardianColors.SecondaryBlue.copy(alpha = 0.12f), CircleShape),
+                        .background(
+                            MaterialTheme.colorScheme.secondaryContainer,
+                            RoundedCornerShape(16.dp)
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Rounded.ChildCare,
                         contentDescription = null,
-                        tint = GuardianColors.SecondaryBlue,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -250,7 +241,7 @@ fun ModeChooserScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "Child",
+                        "This device, protected together",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )

@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,8 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Block
@@ -63,6 +62,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -77,6 +77,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -169,9 +170,9 @@ private fun StatusPill(text: String, color: androidx.compose.ui.graphics.Color) 
 @Composable
 private fun ChoicePill(text: String, selected: Boolean, onClick: () -> Unit) {
     val bg = if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.surfaceVariant
+        else MaterialTheme.colorScheme.primaryContainer
     val fg = if (selected) MaterialTheme.colorScheme.onPrimary
-        else MaterialTheme.colorScheme.onSurfaceVariant
+        else MaterialTheme.colorScheme.onPrimaryContainer
     BoxPill(text, bg, fg, onClick)
 }
 
@@ -556,39 +557,63 @@ fun ChildApp(viewModel: ChildViewModel) {
     Scaffold(
         bottomBar = {
             if (currentRoute in bottomRoutes && !(locked && currentRoute == ChildRoutes.HOME)) {
-                NavigationBar {
+                val itemColors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Box(
+                    Modifier
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                NavigationBar(
+                    modifier = Modifier.clip(RoundedCornerShape(24.dp)),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp
+                ) {
                     NavigationBarItem(
                         selected = currentRoute == ChildRoutes.HOME,
                         onClick = { navController.navigateTopLevel(ChildRoutes.HOME) },
                         icon = {
                             BadgedBox(badge = {
                                 if (pendingApprovals.isNotEmpty()) {
-                                    Badge { Text(pendingApprovals.size.toString()) }
+                                    Badge(
+                                        containerColor = MaterialTheme.colorScheme.secondary,
+                                        contentColor = MaterialTheme.colorScheme.onSecondary
+                                    ) { Text(pendingApprovals.size.toString()) }
                                 }
                             }) {
                                 Icon(Icons.Filled.Home, contentDescription = "Home")
                             }
                         },
-                        label = { Text(tr(language, "nav_home", "Home")) }
+                        label = { Text(tr(language, "nav_home", "Home")) },
+                        colors = itemColors
                     )
                     NavigationBarItem(
                         selected = currentRoute == ChildRoutes.MESSAGES,
                         onClick = { navController.navigateTopLevel(ChildRoutes.MESSAGES) },
                         icon = { Icon(Icons.Filled.Send, contentDescription = "Messages") },
-                        label = { Text(tr(language, "nav_messages", "Messages")) }
+                        label = { Text(tr(language, "nav_messages", "Messages")) },
+                        colors = itemColors
                     )
                     NavigationBarItem(
                         selected = currentRoute == ChildRoutes.VAULT,
                         onClick = { navController.navigateTopLevel(ChildRoutes.VAULT) },
                         icon = { Icon(Icons.Filled.Lock, contentDescription = "Vault") },
-                        label = { Text("Vault") }
+                        label = { Text("Vault") },
+                        colors = itemColors
                     )
                     NavigationBarItem(
                         selected = currentRoute == ChildRoutes.SETTINGS,
                         onClick = { navController.navigateTopLevel(ChildRoutes.SETTINGS) },
                         icon = { Icon(Icons.Filled.Settings, contentDescription = "Settings") },
-                        label = { Text(tr(language, "nav_settings", "Settings")) }
+                        label = { Text(tr(language, "nav_settings", "Settings")) },
+                        colors = itemColors
                     )
+                }
                 }
             }
         }
@@ -689,7 +714,7 @@ fun ChildApp(viewModel: ChildViewModel) {
         }
     }
 
-    // Approval dialog at the root: visible on any screen while Guardian
+    // Approval dialog at the root: visible on any screen while Safenest
     // is open, never auto-executed. Dismissing (back / tap outside)
     // keeps it in the Home Approvals inbox — it does not decline.
     val pending = pendingApprovals.firstOrNull {
@@ -697,6 +722,8 @@ fun ChildApp(viewModel: ChildViewModel) {
     }
     if (pending != null) {
         AlertDialog(
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = {
                 dialogLaterFor = dialogLaterFor + pending.remoteId.ifBlank { pending.type }
             },
@@ -721,6 +748,8 @@ fun ChildApp(viewModel: ChildViewModel) {
     // Android VPN consent is still missing on this phone.
     if (filterConsentPrompt && !FilterVpnService.isRunning) {
         AlertDialog(
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { viewModel.dismissFilterConsentPrompt() },
             icon = { Icon(Icons.Filled.Shield, contentDescription = null) },
             title = { Text("Website filter") },
@@ -756,8 +785,8 @@ private fun androidx.navigation.NavController.navigateTopLevel(route: String) {
 /**
  * Bedtime / study lock screen (v1.3.0). Shown instead of Home while a
  * parent-set schedule window is active. Honest limit, labelled on screen:
- * this locks Guardian itself and reminds the child — without device-owner
- * mode Guardian cannot block other apps, and it never pretends to.
+ * this locks Safenest itself and reminds the child — without device-owner
+ * mode Safenest cannot block other apps, and it never pretends to.
  * Contacting the parent, SOS and emergency dialling always stay available.
  */
 @Composable
@@ -771,7 +800,7 @@ fun ChildLockScreen(viewModel: ChildViewModel, lock: ChildLockState, navigate: (
     val isBedtime = lock.kind == "bedtime"
 
     Column(
-        Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -834,7 +863,7 @@ fun ChildLockScreen(viewModel: ChildViewModel, lock: ChildLockState, navigate: (
         Button(
             onClick = { showSosConfirm = true },
             modifier = Modifier.fillMaxWidth().height(60.dp),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.error,
                 contentColor = MaterialTheme.colorScheme.onError
@@ -889,13 +918,13 @@ fun SetupScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(24.dp))
         GuardianLogo(sizeDp = 88)
-        Text("GUARDIAN", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("SAFENEST", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text("Parent email + code", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (pairingLink.waiting) {
             SectionCard {
@@ -909,12 +938,14 @@ fun SetupScreen(
             if (isError) ErrorState(message!!) else SectionCard { Text(message!!) }
         }
         OutlinedTextField(
+            shape = RoundedCornerShape(18.dp),
             value = email, onValueChange = { email = it },
             label = { Text("Parent's email") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             modifier = Modifier.fillMaxWidth(), singleLine = true
         )
         OutlinedTextField(
+            shape = RoundedCornerShape(18.dp),
             value = code,
             onValueChange = { code = it.filter { c -> c.isDigit() }.take(6) },
             label = { Text("6-digit code from parent's phone") },
@@ -994,6 +1025,7 @@ private fun SignInCard(viewModel: ChildViewModel) {
         Text("Finish connecting", fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
+            shape = RoundedCornerShape(18.dp),
             value = email, onValueChange = { email = it },
             label = { Text("Parent's email") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -1001,6 +1033,7 @@ private fun SignInCard(viewModel: ChildViewModel) {
         )
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
+            shape = RoundedCornerShape(18.dp),
             value = password, onValueChange = { password = it },
             label = { Text("Parent's password") },
             visualTransformation = PasswordVisualTransformation(),
@@ -1183,7 +1216,7 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         SectionCard {
@@ -1258,8 +1291,8 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
         if (locationSharing || isSharingScreen || remotePaused || gallerySharing) {
             Row(
                 Modifier.fillMaxWidth()
-                    .background(GuardianColors.Warning.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
-                    .padding(12.dp),
+                    .background(GuardianColors.Warning.copy(alpha = 0.18f), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Filled.Warning, contentDescription = null, tint = GuardianColors.Warning)
@@ -1878,7 +1911,7 @@ fun IncomingCallScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
     Column {
         GuardianTopBar(title = "Safenest call", onBack = onBack)
         Column(
-            Modifier.fillMaxSize().padding(24.dp),
+            Modifier.fillMaxSize().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -2056,7 +2089,7 @@ fun ChildSettingsScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(tr(language, "settings_title", "Settings"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -2090,6 +2123,7 @@ fun ChildSettingsScreen(
             }
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
+                shape = RoundedCornerShape(18.dp),
                 value = nameDraft,
                 onValueChange = { nameDraft = it.take(60) },
                 label = { Text("My name") },
@@ -2404,12 +2438,15 @@ subtitle = "",
 
     if (showPinDialog) {
         AlertDialog(
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { showPinDialog = false; pendingLockedAction = null },
             title = { Text("Parent PIN needed") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Parent PIN")
                     OutlinedTextField(
+                        shape = RoundedCornerShape(18.dp),
                         value = pinInput,
                         onValueChange = { pinInput = it.filter { c -> c.isDigit() }.take(6) },
                         label = { Text("Parent PIN") },
@@ -2449,12 +2486,15 @@ subtitle = "",
     if (showDisconnect) {
         var disconnectPin by remember { mutableStateOf("") }
         AlertDialog(
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { showDisconnect = false },
             title = { Text("Disconnect parent?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Parent disconnect code")
                     OutlinedTextField(
+                        shape = RoundedCornerShape(18.dp),
                         value = disconnectPin,
                         onValueChange = { disconnectPin = it.filter { c -> c.isDigit() }.take(6) },
                         label = { Text("Parent disconnect code") },
@@ -2498,6 +2538,8 @@ fun SwitchModeDialog(
     val isPaired by viewModel.isPaired.collectAsStateWithLifecycle()
     var switchPin by remember { mutableStateOf("") }
     AlertDialog(
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         title = { Text("Switch mode?") },
         text = {
@@ -2505,6 +2547,7 @@ fun SwitchModeDialog(
                 if (isPaired) {
                     Text("Parent disconnect code")
                     OutlinedTextField(
+                        shape = RoundedCornerShape(18.dp),
                         value = switchPin,
                         onValueChange = { switchPin = it.filter { c -> c.isDigit() }.take(6) },
                         label = { Text("Parent disconnect code") },

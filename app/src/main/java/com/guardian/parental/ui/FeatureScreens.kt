@@ -99,7 +99,7 @@ fun PairDeviceScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
     ScreenScaffold(title = "Pair device", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (statusMessage != null) {
@@ -295,7 +295,7 @@ fun DeviceOverviewScreen(
 
     ScreenScaffold(title = "Device details", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             StatusMessageCard(viewModel)
@@ -453,7 +453,7 @@ fun ScreenTimeScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
     ScreenScaffold(title = "Screen time", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             StatusMessageCard(viewModel)
@@ -490,7 +490,7 @@ fun ScreenTimeScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         Column(
                             Modifier.weight(1f).background(
                                 MaterialTheme.colorScheme.background.copy(alpha = 0.45f),
-                                RoundedCornerShape(14.dp)
+                                RoundedCornerShape(18.dp)
                             ).padding(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -502,7 +502,7 @@ fun ScreenTimeScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         Column(
                             Modifier.weight(1f).background(
                                 MaterialTheme.colorScheme.background.copy(alpha = 0.45f),
-                                RoundedCornerShape(14.dp)
+                                RoundedCornerShape(18.dp)
                             ).padding(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -601,6 +601,7 @@ fun ScreenTimeScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
+                    shape = RoundedCornerShape(18.dp),
                     value = bedtimeDraft,
                     onValueChange = { bedtimeDraft = it.take(5) },
                     label = { Text("Bedtime (HH:mm)") },
@@ -736,7 +737,7 @@ fun AppsScreen(
 
     ScreenScaffold(title = "Apps", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             StatusMessageCard(viewModel)

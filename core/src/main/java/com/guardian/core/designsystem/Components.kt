@@ -273,7 +273,7 @@ fun SectionHeader(
         )
         if (actionText != null && onAction != null) {
             TextButton(onClick = onAction) {
-                Text(actionText, color = GuardianColors.Primary, fontWeight = FontWeight.SemiBold)
+                Text(actionText, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -341,7 +341,7 @@ fun QuickControlCard(
         border = guardianCardBorder(),
         elevation = guardianCardElevation()
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(GuardianSpacing.cardPadding), verticalAlignment = Alignment.CenterVertically) {
             IconBadge(icon, contentDescription = title)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -520,7 +520,7 @@ fun StatCard(title: String, value: String, subtitle: String, icon: ImageVector, 
         border = guardianCardBorder(),
         elevation = guardianCardElevation()
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(GuardianSpacing.cardPadding)) {
             IconBadge(icon, contentDescription = title)
             Spacer(Modifier.height(12.dp))
             Text(value, style = MaterialTheme.typography.titleLarge,
@@ -679,7 +679,7 @@ fun PermissionStatusCard(
             }
             if (!granted) {
                 TextButton(onClick = onRequest) {
-                    Text("Grant", color = GuardianColors.Primary, fontWeight = FontWeight.SemiBold)
+                    Text("Grant", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 StatusPill(text = "Granted", color = GuardianColors.Success)
@@ -709,13 +709,13 @@ fun FeatureGrid(items: List<FeatureItem>, modifier: Modifier = Modifier) {
                         ) {
                             Box(
                                 Modifier.size(52.dp)
-                                    .background(GuardianColors.Primary.copy(alpha = 0.12f), CircleShape),
+                                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     item.icon,
                                     contentDescription = item.title,
-                                    tint = GuardianColors.Primary,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(26.dp)
                                 )
                             }
@@ -854,13 +854,13 @@ fun EmptyState(title: String, message: String = "", actionText: String? = null, 
     ) {
         Box(
             Modifier.size(72.dp)
-                .background(GuardianColors.Primary.copy(alpha = 0.10f), CircleShape),
+                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Rounded.Info,
                 contentDescription = null,
-                tint = GuardianColors.Primary,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(34.dp)
             )
         }
@@ -886,7 +886,7 @@ fun ErrorState(message: String, onRetry: (() -> Unit)? = null) {
             Text(message, Modifier.weight(1f), color = GuardianColors.Danger)
             if (onRetry != null) {
                 TextButton(onClick = onRetry) {
-                    Text("Retry", color = GuardianColors.Primary, fontWeight = FontWeight.SemiBold)
+                    Text("Retry", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -914,7 +914,7 @@ fun ConfirmationDialog(
         text = { Text(message) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text(confirmText, color = GuardianColors.Primary, fontWeight = FontWeight.SemiBold)
+                Text(confirmText, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {

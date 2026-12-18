@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -86,7 +87,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -107,6 +108,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
         Spacer(Modifier.height(20.dp))
         if (!forgotMode) {
             OutlinedTextField(
+                shape = RoundedCornerShape(18.dp),
                 value = pin,
                 onValueChange = { pin = it.filter { c -> c.isDigit() }.take(8) },
                 label = { Text("App-lock PIN") },
@@ -148,6 +150,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
             Text("Account password + new PIN", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
+                shape = RoundedCornerShape(18.dp),
                 value = password,
                 onValueChange = { password = it },
                 label = { Text("Account password") },
@@ -158,6 +161,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
+                shape = RoundedCornerShape(18.dp),
                 value = newPin,
                 onValueChange = { newPin = it.filter { c -> c.isDigit() }.take(8) },
                 label = { Text("New PIN (4-8 digits)") },

@@ -91,7 +91,7 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
     ScreenScaffold(title = "Child gallery", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp),
+            Modifier.fillMaxSize().padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             DeviceGateCard(viewModel)
@@ -174,6 +174,8 @@ fun GalleryScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     command.resultText.contains(item.displayName))
         }
         AlertDialog(
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { selected = null },
             title = { Text(item.displayName) },
             text = {

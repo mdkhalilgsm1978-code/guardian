@@ -128,7 +128,7 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Header: logo + bell/avatar row, then the parent name on
@@ -212,7 +212,7 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
         } else {
             Card(
                 modifier = Modifier.fillMaxWidth().clickable { navigate(Routes.DEVICE_OVERVIEW) },
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -602,7 +602,7 @@ private fun DeviceFact(
 ) {
     Column(
         modifier.background(
-            MaterialTheme.colorScheme.background.copy(alpha = 0.45f), RoundedCornerShape(14.dp)
+            MaterialTheme.colorScheme.background.copy(alpha = 0.45f), RoundedCornerShape(18.dp)
         ).padding(10.dp)
     ) {
         Icon(icon, contentDescription = label, tint = GuardianBlue, modifier = Modifier.size(18.dp))
@@ -632,7 +632,7 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
 
     if (devices.isEmpty()) {
         // Clean empty state: one centered Pair button, nothing else.
-        Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Column(Modifier.fillMaxSize().padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Devices, contentDescription = null, tint = GuardianBlue)
                 Spacer(Modifier.width(8.dp))
@@ -667,7 +667,7 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
             }
         }
     } else Column(
-        Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -699,7 +699,7 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                     modifier = Modifier.fillMaxWidth().clickable {
                         if (!device.revoked) viewModel.setActiveDevice(device.deviceId)
                     },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = if (isActive) {
                             GuardianBlue.copy(alpha = 0.14f)

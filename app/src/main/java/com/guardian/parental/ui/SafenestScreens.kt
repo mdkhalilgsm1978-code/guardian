@@ -88,7 +88,7 @@ fun ChildrenScreen(viewModel: ParentViewModel, onBack: () -> Unit, navigate: (St
 
     ScreenScaffold(title = "Children", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             StatusMessageCard(viewModel)
@@ -262,7 +262,7 @@ fun ActivityLogScreen(viewModel: ParentViewModel, onBack: () -> Unit, navigate: 
 
     ScreenScaffold(title = "Activity log", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -376,7 +376,7 @@ fun EditProfileScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
     ScreenScaffold(title = "Edit profile", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -390,6 +390,7 @@ fun EditProfileScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
             }
             SectionCard {
                 OutlinedTextField(
+                    shape = RoundedCornerShape(18.dp),
                     value = nameDraft,
                     onValueChange = { nameDraft = it.take(60) },
                     label = { Text("My name") },
@@ -397,6 +398,7 @@ fun EditProfileScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 )
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
+                    shape = RoundedCornerShape(18.dp),
                     value = phoneDraft,
                     onValueChange = {
                         phoneDraft = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }
@@ -442,7 +444,7 @@ fun AppUpdateScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
     ScreenScaffold(title = "App update", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -574,6 +576,8 @@ fun ConfirmSheet(
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
@@ -608,6 +612,8 @@ fun AskShareSheet(viewModel: ParentViewModel, onDismiss: () -> Unit) {
     val connected by viewModel.hasConnectedDevice.collectAsStateWithLifecycle()
     val online by viewModel.childOnline.collectAsStateWithLifecycle()
     ModalBottomSheet(
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
@@ -679,6 +685,8 @@ fun ScreenTimeSheet(viewModel: ParentViewModel, onOpenFull: () -> Unit, onDismis
     val todayUsage by viewModel.todayUsage.collectAsStateWithLifecycle()
     val todayMinutes = todayUsage.sumOf { it.foregroundMillis } / 60000
     ModalBottomSheet(
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {

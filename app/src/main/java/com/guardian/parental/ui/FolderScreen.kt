@@ -131,7 +131,7 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
 
     ScreenScaffold(title = "Shared", onBack = onBack) {
         LazyColumn(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (statusMessage != null) {
@@ -308,6 +308,8 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
     val toDelete = pendingDelete
     if (toDelete != null) {
         AlertDialog(
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { pendingDelete = null },
             icon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
             title = { Text("Delete from Shared?") },

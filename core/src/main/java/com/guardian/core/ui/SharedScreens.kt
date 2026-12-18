@@ -55,7 +55,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -110,18 +109,28 @@ fun SplashScreen(subtitle: String) {
         label = "splashAlpha"
     )
     LaunchedEffect(Unit) { started = true }
+    // Light warm splash (design). `subtitle` is kept for call-site
+    // compatibility; the design tagline is always shown.
     Box(
-        Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(GuardianColors.DarkCardElevated, GuardianColors.Primary, GuardianColors.DarkNavy))
-        ),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .padding(20.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.alpha(alpha).scale(scale)) {
             GuardianLogo(sizeDp = 120)
             Spacer(Modifier.height(24.dp))
-            Text("GUARDIAN", color = Color.White, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            Text(
+                "Safenest",
+                color = MaterialTheme.colorScheme.onBackground,
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold
+            )
             Spacer(Modifier.height(8.dp))
-            Text(subtitle, color = GuardianColors.SecondaryText)
+            Text(
+                "Safer screens, together",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
     }
 }
@@ -817,22 +826,22 @@ fun LegalScreen(title: String, body: String) {
     }
 }
 
-const val PRIVACY_POLICY_TEXT = """Guardian is a consent-based parental safety app.
+const val PRIVACY_POLICY_TEXT = """Safenest is a consent-based parental safety app.
 
-What Guardian collects
+What Safenest collects
 - Account email and display name for sign-in.
 - Device status (model, Android version, battery, network type) from enrolled devices.
-- Location only when the child device has granted Android location permission AND turned location sharing on inside Guardian. A persistent indicator is shown while sharing is active.
+- Location only when the child device has granted Android location permission AND turned location sharing on inside Safenest. A persistent indicator is shown while sharing is active.
 - App usage statistics only when "Usage access" is granted in Android Settings.
-- Messages sent inside Guardian, safety alerts, and files a user explicitly selects to share.
+- Messages sent inside Safenest, safety alerts, and files a user explicitly selects to share.
 - Vault files stay encrypted on the local device and are never uploaded automatically.
 
-What Guardian never does
+What Safenest never does
 - No stealth or hidden monitoring, no hidden camera or microphone activation, no silent screen capture, no interception of other apps' notifications or private chats, and no deceptive app disguises.
 - Screen sharing only starts after the device owner accepts Android's MediaProjection permission dialog, shows a persistent indicator, and can be stopped at any time.
 - Standing consent toggles (screenshot, photo/video, gallery, flashlight, open-app, screen share, call auto-answer) are OFF by default, are set on the child device, can be paused all at once, and every action still shows a visible notification/indicator. Android's own screen-capture prompt cannot be bypassed.
-- Gallery index (names/thumbnails) is shared only after media permission is granted in Guardian Child; original photos/videos upload only when the parent requests that specific item.
-- Guardian never disguises itself as another app; its name and icon always say Guardian.
+- Gallery index (names/thumbnails) is shared only after media permission is granted in Safenest Child; original photos/videos upload only when the parent requests that specific item.
+- Safenest never disguises itself as another app; its name and icon always say Safenest.
 
 Your controls
 - Location sharing, cloud sync, notifications and biometric lock can be turned off in Settings.
@@ -843,10 +852,10 @@ Data storage
 - Local data is stored in an encrypted-at-rest Android app sandbox (Room + DataStore); the vault uses AES/GCM with an Android Keystore key.
 - Cloud data, when Firebase is configured by the project owner, is protected by Firestore security rules so users can only access their own paired devices."""
 
-const val TERMS_TEXT = """By using Guardian you agree to use it only for devices you own or are legally authorized to manage, with the informed consent of the device user where required by law.
+const val TERMS_TEXT = """By using Safenest you agree to use it only for devices you own or are legally authorized to manage, with the informed consent of the device user where required by law.
 
 - Pairing a device requires approval on both devices.
 - You are responsible for keeping your account credentials and vault PIN safe.
-- Guardian provides safety tools, not a guarantee of safety; always follow local laws on parental controls and child privacy.
+- Safenest provides safety tools, not a guarantee of safety; always follow local laws on parental controls and child privacy.
 - Features that depend on Firebase (cross-device sync, calls, screen-share media) require the project owner to configure their own Firebase project.
 - The software is provided "as is" without warranty, to the extent permitted by law."""

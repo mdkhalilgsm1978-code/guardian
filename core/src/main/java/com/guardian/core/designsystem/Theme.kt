@@ -27,7 +27,9 @@ import androidx.compose.ui.unit.sp
  */
 object GuardianColors {
     // Brand / semantic (Safenest)
-    val Primary = Color(0xFF0F766E)          // deep teal
+    val Primary = Color(0xFF0F766E)          // teal (design)
+    val DeepTeal = Color(0xFF0B4F4A)         // deep teal (design)
+    val Mint = Color(0xFFDDF1EE)             // mint container (design)
     val PrimaryBright = Color(0xFF14B8A6)    // teal, dark-theme primary
     val Indigo = Color(0xFFF59E0B)           // orange heart (legacy name)
     val IndigoBright = Color(0xFFFBBF24)
@@ -86,8 +88,8 @@ object GuardianRadius {
 private val LightScheme = lightColorScheme(
     primary = GuardianColors.Primary,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDDF1EE),
-    onPrimaryContainer = Color(0xFF0B4F4A),
+    primaryContainer = GuardianColors.Mint,
+    onPrimaryContainer = GuardianColors.DeepTeal,
     secondary = GuardianColors.Indigo,
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFFFEFD1),
@@ -168,7 +170,7 @@ private fun guardianTypography(): Typography {
     )
 }
 
-/** Buttons/inputs 16dp (small), cards 20dp (medium), sheets 24dp (large). */
+/** Buttons/inputs 18dp (small), cards 24dp (medium), sheets 24dp (large). */
 private val GuardianShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
     small = RoundedCornerShape(GuardianRadius.button),

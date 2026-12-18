@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -256,7 +255,7 @@ internal fun GQuickCard(
 ) {
     Card(
         modifier = modifier.clickable { onClick() },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -435,6 +434,8 @@ internal fun CameraChoiceDialog(
     onChoose: (String) -> Unit
 ) {
     AlertDialog(
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
@@ -479,6 +480,8 @@ internal fun TimeRangeDialog(
     var pickingStart by remember { mutableStateOf<Boolean?>(null) }
 
     AlertDialog(
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
@@ -503,6 +506,8 @@ internal fun TimeRangeDialog(
         val minute = current.substringAfter(":").toIntOrNull() ?: 0
         val state = rememberTimePickerState(initialHour = hour, initialMinute = minute, is24Hour = true)
         AlertDialog(
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { pickingStart = null },
             title = { Text(if (isStart) "Start time" else "End time") },
             text = { TimePicker(state = state) },
@@ -545,7 +550,7 @@ fun InternetControlScreen(viewModel: ParentViewModel, onBack: () -> Unit, naviga
 
     ScreenScaffold(title = "Internet control", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             StatusMessageCard(viewModel)
@@ -652,7 +657,11 @@ fun InternetControlScreen(viewModel: ParentViewModel, onBack: () -> Unit, naviga
 // ----------------------------------------------------------------- Reports
 
 @Composable
-fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
+fun ReportsScreen(
+    viewModel: ParentViewModel,
+    navigate: (String) -> Unit = {},
+    onBack: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     val lang by viewModel.language.collectAsStateWithLifecycle()
     val todayUsage by viewModel.todayUsage.collectAsStateWithLifecycle()
@@ -677,18 +686,14 @@ fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
         SimpleDateFormat("EEE", Locale.getDefault()).format(Date(it.first))
     }
 
+    ScreenScaffold(
+        title = tr(lang, "nav_reports", "Reports", "রিপোর্ট"),
+        onBack = onBack
+    ) {
     Column(
-        Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.BarChart, contentDescription = null, tint = GuardianBlue)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                tr(lang, "nav_reports", "Reports", "রিপোর্ট"),
-                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold
-            )
-        }
         StatusMessageCard(viewModel)
         TabRow(selectedTabIndex = tab) {
             listOf("Daily", "Weekly", "Monthly").forEachIndexed { index, label ->
@@ -806,6 +811,7 @@ fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
         }
         Spacer(Modifier.height(8.dp))
     }
+    }
 }
 
 @Composable
@@ -819,7 +825,11 @@ private fun ReportRow(label: String, value: String) {
 // ------------------------------------------------------------ Notifications
 
 @Composable
-fun NotificationsCenterScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
+fun NotificationsCenterScreen(
+    viewModel: ParentViewModel,
+    navigate: (String) -> Unit = {},
+    onBack: (() -> Unit)? = null
+) {
     val lang by viewModel.language.collectAsStateWithLifecycle()
     val alerts by viewModel.alerts.collectAsStateWithLifecycle()
     var filter by remember { mutableStateOf(0) } // All / Important / Unread
@@ -833,16 +843,16 @@ fun NotificationsCenterScreen(viewModel: ParentViewModel, navigate: (String) -> 
         if (alerts.any { !it.read }) viewModel.markAllAlertsRead()
     }
 
+    ScreenScaffold(
+        title = tr(lang, "nav_notifications", "Notifications", "নোটিফিকেশন"),
+        onBack = onBack
+    ) {
     Column(
-        Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                tr(lang, "nav_notifications", "Notifications", "নোটিফিকেশন"),
-                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
+            Spacer(Modifier.weight(1f))
             if (alerts.isNotEmpty()) {
                 TextButton(onClick = { viewModel.clearAllAlerts() }) {
                     Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -923,6 +933,7 @@ fun NotificationsCenterScreen(viewModel: ParentViewModel, navigate: (String) -> 
         }
         Spacer(Modifier.height(8.dp))
     }
+    }
 }
 
 // ---------------------------------------------------------- Location safety
@@ -942,7 +953,7 @@ fun LocationSafetyScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
     ScreenScaffold(title = "Location & safe zones", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             StatusMessageCard(viewModel)
@@ -1151,6 +1162,8 @@ private fun AddSafeZoneDialog(
     var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         onDismissRequest = onDismiss,
         title = { Text("Add safe zone", fontWeight = FontWeight.Bold) },
         text = {
@@ -1159,6 +1172,7 @@ private fun AddSafeZoneDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(
+                    shape = RoundedCornerShape(18.dp),
                     value = name, onValueChange = { name = it },
                     label = { Text("Name (e.g. Home, School)") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true
@@ -1178,12 +1192,14 @@ private fun AddSafeZoneDialog(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
+                        shape = RoundedCornerShape(18.dp),
                         value = latText, onValueChange = { latText = it },
                         label = { Text("Latitude") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f), singleLine = true
                     )
                     OutlinedTextField(
+                        shape = RoundedCornerShape(18.dp),
                         value = lngText, onValueChange = { lngText = it },
                         label = { Text("Longitude") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -1236,7 +1252,7 @@ fun RewardsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
     ScreenScaffold(title = "Rewards", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             StatusMessageCard(viewModel)
@@ -1331,10 +1347,13 @@ fun RewardsScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
     if (showCustom) {
         var amountText by remember { mutableStateOf("") }
         AlertDialog(
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
             onDismissRequest = { showCustom = false },
             title = { Text("Award custom points", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
+                    shape = RoundedCornerShape(18.dp),
                     value = amountText,
                     onValueChange = { amountText = it.filter { c -> c.isDigit() }.take(5) },
                     label = { Text("Points") },
@@ -1389,7 +1408,7 @@ fun WebsiteFilterScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
     ScreenScaffold(title = "Website filter", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             StatusMessageCard(viewModel)
@@ -1474,6 +1493,7 @@ fun WebsiteFilterScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     Spacer(Modifier.height(6.dp))
                 }
                 OutlinedTextField(
+                    shape = RoundedCornerShape(18.dp),
                     value = newDomain,
                     onValueChange = { newDomain = it; domainError = null },
                     label = { Text("Website (e.g. example.com)") },

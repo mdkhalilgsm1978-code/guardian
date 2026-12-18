@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -104,7 +105,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
     val normalizedTheme = themeMode.lowercase()
 
     Column(
-        Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
@@ -347,6 +348,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             Spacer(Modifier.height(8.dp))
             if (lockPinSet == true) {
                 OutlinedTextField(
+                    shape = RoundedCornerShape(18.dp),
                     value = currentPinDraft,
                     onValueChange = {
                         currentPinDraft = it.filter { c -> c.isDigit() }.take(8)
@@ -361,6 +363,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
                 Spacer(Modifier.height(8.dp))
             }
             OutlinedTextField(
+                shape = RoundedCornerShape(18.dp),
                 value = newPinDraft,
                 onValueChange = {
                     newPinDraft = it.filter { c -> c.isDigit() }.take(8)
@@ -377,6 +380,7 @@ fun SettingsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit, onLog
             )
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
+                shape = RoundedCornerShape(18.dp),
                 value = confirmPinDraft,
                 onValueChange = {
                     confirmPinDraft = it.filter { c -> c.isDigit() }.take(8)

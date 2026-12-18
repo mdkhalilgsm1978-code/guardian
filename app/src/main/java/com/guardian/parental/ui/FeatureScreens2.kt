@@ -119,7 +119,7 @@ fun FilesScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
     ScreenScaffold(title = "Gallery & files", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (error != null) ErrorState(error!!)
@@ -254,7 +254,7 @@ fun ScreenShareScreen(viewModel: ParentViewModel, onBack: () -> Unit, onOpenFold
 
     ScreenScaffold(title = "Screen share", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             StatusMessageCard(viewModel)
@@ -547,7 +547,7 @@ fun CallScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
     ScreenScaffold(title = "Voice call", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -727,7 +727,7 @@ fun CommandsScreen(
 
     ScreenScaffold(title = "Commands", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             DeviceGateCard(viewModel)
@@ -786,6 +786,7 @@ fun CommandsScreen(
                 Text("Call a number", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
+                    shape = RoundedCornerShape(18.dp),
                     value = dialNumber,
                     onValueChange = { dialNumber = it.filter { c -> c.isDigit() || c == '+' || c == ' ' || c == '-' } },
                     label = { Text("Phone number") },
@@ -819,6 +820,7 @@ fun CommandsScreen(
                 Text("Message", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
+                    shape = RoundedCornerShape(18.dp),
                     value = messageText, onValueChange = { messageText = it },
                     label = { Text("Message") },
                     modifier = Modifier.fillMaxWidth(),
@@ -841,6 +843,7 @@ fun CommandsScreen(
                 Text("Reminder", fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
+                    shape = RoundedCornerShape(18.dp),
                     value = reminderText, onValueChange = { reminderText = it },
                     label = { Text("Reminder text") },
                     modifier = Modifier.fillMaxWidth(),

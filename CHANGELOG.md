@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.1 — Safenest UI audit (versionCode 12)
+- Mode chooser + splash: dark hero/gradient removed, light warm
+  background, new teal logo, Safenest name/tagline, white 24dp
+  choice cards (Parent teal, Child outlined).
+- Auth (Login/Create/Forgot/Verify) headers match design
+  (Welcome back / Create your account / Reset your password),
+  20dp padding, 18dp inputs.
+- Every Parent + Child screen audited vs design: 20dp screen
+  padding, 24dp cards/dialogs/sheets, 18dp inputs, mint/teal/orange
+  badges, child bottom nav matches parent, legal text renamed
+  Safenest, old purple shield drawable recolored teal/orange.
+
 ## 1.6.0 — Safenest (versionCode 11)
 - Renamed user-facing branding Guardian -> Safenest (launcher label,
   headers, notifications, dialogs); package and signing unchanged.

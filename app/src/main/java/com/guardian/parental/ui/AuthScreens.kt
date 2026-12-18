@@ -2,6 +2,7 @@ package com.guardian.parental.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,14 +30,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guardian.core.designsystem.ErrorState
 import com.guardian.core.designsystem.GuardianLogo
@@ -46,15 +46,29 @@ import com.guardian.core.designsystem.SectionCard
 import com.guardian.parental.viewmodel.ParentViewModel
 
 @Composable
-private fun AuthHeader(subtitle: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        GuardianLogo(sizeDp = 72)
-        Spacer(Modifier.height(12.dp))
-        Text("GUARDIAN", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+private fun AuthHeader(title: String, subtitle: String) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        GuardianLogo(sizeDp = 64)
+        Spacer(Modifier.height(20.dp))
+        Text(
+            "SAFENEST",
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 2.sp
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            title,
+            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(6.dp))
         Text(
             subtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium,
             maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
@@ -74,11 +88,11 @@ fun LoginScreen(
     val authMessage by viewModel.authMessage.collectAsStateWithLifecycle()
 
     Column(
-        Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Spacer(Modifier.height(24.dp))
-        AuthHeader("Parent login")
+        AuthHeader("Welcome back", "Log in to see how your family is doing")
         Spacer(Modifier.height(8.dp))
         if (authMessage != null) {
             SectionCard { Text(authMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -90,7 +104,7 @@ fun LoginScreen(
                 label = { Text("Email") },
                 leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
@@ -112,19 +126,18 @@ fun LoginScreen(
                 visualTransformation = if (showPassword) VisualTransformation.None
                 else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
-            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onForgot) { Text("Forgot password?") }
+            }
             PremiumButton(
                 text = "Log in",
                 onClick = { viewModel.login(email, password, onLoggedIn) },
                 modifier = Modifier.fillMaxWidth()
             )
-        }
-        TextButton(onClick = onForgot, modifier = Modifier.fillMaxWidth()) {
-            Text("Forgot password?")
         }
         TextButton(onClick = onRegister, modifier = Modifier.fillMaxWidth()) {
             Text("New to Safenest? Create account")
@@ -146,11 +159,11 @@ fun EmailVerificationScreen(
     val message by viewModel.emailVerificationMessage.collectAsStateWithLifecycle()
     val emailVerified by viewModel.emailVerified.collectAsStateWithLifecycle()
     Column(
-        Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Spacer(Modifier.height(24.dp))
-        AuthHeader("Verify your email")
+        AuthHeader("Verify your email", "We sent a verification link to your inbox. Tap it, then come back here.")
         Spacer(Modifier.height(8.dp))
         SectionCard {
             Text(email, fontWeight = FontWeight.SemiBold)
@@ -202,10 +215,10 @@ fun RegisterScreen(viewModel: ParentViewModel, onRegistered: () -> Unit, onBack:
 
     ScreenScaffold(title = "Create account", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            AuthHeader("Create your parent account")
+            AuthHeader("Create your account", "Set up Safenest for your family in a minute.")
             if (localError != null) ErrorState(localError!!)
             if (authMessage != null) {
                 SectionCard { Text(authMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -214,7 +227,7 @@ fun RegisterScreen(viewModel: ParentViewModel, onRegistered: () -> Unit, onBack:
                 OutlinedTextField(
                     value = name, onValueChange = { name = it }, label = { Text("Your name") },
                     leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 Spacer(Modifier.height(12.dp))
@@ -222,7 +235,7 @@ fun RegisterScreen(viewModel: ParentViewModel, onRegistered: () -> Unit, onBack:
                     value = email, onValueChange = { email = it }, label = { Text("Email") },
                     leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 Spacer(Modifier.height(12.dp))
@@ -242,7 +255,7 @@ fun RegisterScreen(viewModel: ParentViewModel, onRegistered: () -> Unit, onBack:
                     visualTransformation = if (showPassword) VisualTransformation.None
                     else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 Spacer(Modifier.height(12.dp))
@@ -253,7 +266,7 @@ fun RegisterScreen(viewModel: ParentViewModel, onRegistered: () -> Unit, onBack:
                     visualTransformation = if (showPassword) VisualTransformation.None
                     else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 Spacer(Modifier.height(16.dp))
@@ -284,10 +297,10 @@ fun ForgotPasswordScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
 
     ScreenScaffold(title = "Forgot password", onBack = onBack) {
         Column(
-            Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            AuthHeader("Reset your password")
+            AuthHeader("Reset your password", "Enter your account email and we will send you a reset link.")
             if (authMessage != null) {
                 SectionCard { Text(authMessage!!, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
@@ -297,7 +310,7 @@ fun ForgotPasswordScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     label = { Text("Account email") },
                     leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 Spacer(Modifier.height(14.dp))
@@ -317,7 +330,7 @@ fun ForgotPasswordScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                     leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 Spacer(Modifier.height(12.dp))

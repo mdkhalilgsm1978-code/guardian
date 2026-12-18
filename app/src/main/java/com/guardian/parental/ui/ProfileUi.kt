@@ -126,7 +126,7 @@ fun ProfileAvatar(name: String?, photoBase64: String?, sizeDp: Int = 44) {
             contentAlignment = Alignment.Center
         ) {
             Text(
-                name?.trim()?.firstOrNull()?.uppercase() ?: "G",
+                name?.trim()?.firstOrNull()?.uppercase() ?: "P",
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleMedium
