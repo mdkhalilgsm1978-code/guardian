@@ -31,12 +31,8 @@ jobs:
           cat .github/workflows/android.yml || true
           echo "--- end android.yml ---"
           mkdir -p .github/workflows
-          if [ ! -f .github/workflows/android.yml ]; then
-            echo "No android.yml in zip, using saved fallback"
-            cp -a /tmp/saved_workflows/android.yml .github/workflows/android.yml
-          else
-            echo "Using NEW android.yml from zip"
-          fi
+          echo "Token cannot push workflow files; restoring saved android.yml as fallback - NEW android.yml will be applied via web editor"
+          cp -a /tmp/saved_workflows/android.yml .github/workflows/android.yml
           cp -a /tmp/saved_workflows/bootstrap.yml .github/workflows/bootstrap.yml
           rm -f guardian-src.zip
           rm -rf _unzipped
