@@ -894,6 +894,8 @@ fun CommandsScreen(
                     CommandHistoryItem(command = command, viewModel = viewModel)
                 }
             }
+        }
+    }
 
     cameraChoice?.let { kind ->
         CameraChoiceDialog(
@@ -906,7 +908,6 @@ fun CommandsScreen(
             }
         )
     }
-}
 }
 
 @Composable
@@ -1018,5 +1019,4 @@ private fun CommandHistoryItem(command: RemoteCommand, viewModel: ParentViewMode
                 modifier = Modifier.fillMaxWidth()
             )
     }
-}
 }

@@ -199,7 +199,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
     }
 }
 
-/** Opens the Guardian.apk asset (or release page) in the browser. */
+/** Opens the Safenest.apk asset (or release page) in the browser. */
 fun openUpdateDownload(context: android.content.Context, viewModel: ParentViewModel) {
     val info = viewModel.updateInfo.value
     val url = info?.apkUrl?.takeIf { it.isNotBlank() }
@@ -264,7 +264,7 @@ fun UpdateBanner(viewModel: ParentViewModel, onOpenUpdate: (() -> Unit)? = null)
  * and a null map means the child has not synced a checklist yet.
  */
 @Composable
-fun ChecklistTicks(items: Map<String, Boolean>?, updatedAtMillis: Long) {    val sn = snPalette()
+fun ChecklistTicks(items: Map<String, Boolean>?, updatedAtMillis: Long) {
     if (items == null) {
         Text(
             "Setup checklist: unknown",

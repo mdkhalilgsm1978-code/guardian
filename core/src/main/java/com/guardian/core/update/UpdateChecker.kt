@@ -9,7 +9,7 @@ import kotlinx.coroutines.withContext
 data class UpdateInfo(
     val tag: String, // e.g. "v1.4.0"
     val version: String, // e.g. "1.4.0"
-    val apkUrl: String, // Guardian.apk asset, "" if the release has none
+    val apkUrl: String, // Safenest.apk asset, "" if the release has none
     val releaseUrl: String // release page, fallback download route
 )
 
@@ -17,7 +17,7 @@ data class UpdateInfo(
  * In-app update check against the public GitHub Releases API.
  * No token, no account, nothing about the user is sent beyond the
  * request itself. Parsing is deliberately regex-based (no JSON library
- * dependency) and only reads tag_name / html_url / the Guardian.apk
+ * dependency) and only reads tag_name / html_url / the Safenest.apk
  * asset URL. Failures return a failure Result with a short, user-safe
  * message only — never a raw HTTP code or URL. Rate limits (403/429)
  * fail as [UpdateRateLimitException] so the UI can stay silent.
@@ -27,9 +27,9 @@ class UpdateRateLimitException : IllegalStateException("rate limited")
 
 object UpdateChecker {
     const val LATEST_RELEASE_API =
-        "https://api.github.com/repos/mdkhalilgsm1978-code/guardian/releases/latest"
+        "https://api.github.com/repos/mdkhalilgsm1978-code/safenest/releases/latest"
     const val RELEASES_PAGE =
-        "https://github.com/mdkhalilgsm1978-code/guardian/releases"
+        "https://github.com/mdkhalilgsm1978-code/safenest/releases"
 
     /** "v1.4.0" / "1.4" -> [1, 4, 0]; non-numeric parts become 0. */
     fun versionParts(version: String): List<Int> =
@@ -55,8 +55,8 @@ object UpdateChecker {
     fun parseLatestRelease(json: String): UpdateInfo? {
         val tag = stringField(json, "tag_name") ?: return null
         val releaseUrl = stringField(json, "html_url") ?: RELEASES_PAGE
-        // The signed release asset is exactly "Guardian.apk" (the debug
-        // build is "Guardian-debug.apk" and must never be offered).
+        // The signed release asset is exactly "Safenest.apk" (the debug
+        // build is "Safenest-debug.apk" and must never be offered).
         var apkUrl = ""
         val nameMatch = Regex("\"name\"\\s*:\\s*\"Safenest\\.apk\"").find(json)
         if (nameMatch != null) {

@@ -102,18 +102,18 @@ class GuardianLogicTest {
     fun updateReleaseParsingPicksSignedApk() {
         val json = """
             {"tag_name":"v1.5.0",
-             "html_url":"https://github.com/mdkhalilgsm1978-code/guardian/releases/tag/v1.5.0",
+             "html_url":"https://github.com/mdkhalilgsm1978-code/safenest/releases/tag/v1.5.0",
              "assets":[
-               {"name":"Guardian-debug.apk",
-                "browser_download_url":"https://example.com/Guardian-debug.apk"},
-               {"name":"Guardian.apk",
-                "browser_download_url":"https://example.com/Guardian.apk"}
+               {"name":"Safenest-debug.apk",
+                "browser_download_url":"https://example.com/Safenest-debug.apk"},
+               {"name":"Safenest.apk",
+                "browser_download_url":"https://example.com/Safenest.apk"}
              ]}
         """.trimIndent()
         val info = UpdateChecker.parseLatestRelease(json)
         assertEquals("v1.5.0", info?.tag)
         assertEquals("1.5.0", info?.version)
-        assertEquals("https://example.com/Guardian.apk", info?.apkUrl)
+        assertEquals("https://example.com/Safenest.apk", info?.apkUrl)
         assertEquals(null, UpdateChecker.parseLatestRelease("{}"))
     }
 
