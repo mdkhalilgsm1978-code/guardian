@@ -537,7 +537,7 @@ fun ChildApp(viewModel: ChildViewModel) {
             // camera minutes later for an old request.
             viewModel.reportResult(
                 command, "Failed",
-                resultText = "Request expired on the child device (Guardian " +
+                resultText = "Request expired on the child device (Safenest " +
                     "was not opened within 5 minutes). Please send it again."
             )
             return@LaunchedEffect
@@ -1190,7 +1190,7 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ProfileAvatar(
                     childName?.takeIf { it.isNotBlank() }
-                        ?: tr(language, "child_home_title", "My Guardian"),
+                        ?: tr(language, "child_home_title", "My Safenest"),
                     childPhoto, sizeDp = 52
                 )
                 Spacer(Modifier.width(12.dp))
@@ -1204,7 +1204,7 @@ fun ChildHomeScreen(viewModel: ChildViewModel, navigate: (String) -> Unit) {
             Spacer(Modifier.height(10.dp))
             Text(
                 childName?.takeIf { it.isNotBlank() }
-                    ?: tr(language, "child_home_title", "My Guardian"),
+                    ?: tr(language, "child_home_title", "My Safenest"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -1876,7 +1876,7 @@ fun IncomingCallScreen(viewModel: ChildViewModel, onBack: () -> Unit) {
 
     val ringing = incomingCall != null && callState.phase == CallPhase.IDLE
     Column {
-        GuardianTopBar(title = "Guardian call", onBack = onBack)
+        GuardianTopBar(title = "Safenest call", onBack = onBack)
         Column(
             Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),

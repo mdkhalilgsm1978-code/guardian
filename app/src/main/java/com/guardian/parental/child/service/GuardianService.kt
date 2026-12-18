@@ -97,7 +97,7 @@ object ChildCommandBridge {
 }
 
 /**
- * Persistent foreground service for Child mode: minimal silent "Guardian"
+ * Persistent foreground service for Child mode: minimal silent "Safenest"
  * notification (Android requires it; it is never hidden), keeps the
  * Firestore command listener alive with the screen
  * off, START_STICKY. A partial WakeLock is held only while executing a
@@ -212,7 +212,7 @@ class GuardianService : Service() {
         // Android requires this notification; it cannot be hidden entirely.
         return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_BACKGROUND)
             .setSmallIcon(com.guardian.core.R.drawable.ic_stat_guardian)
-            .setContentTitle("Guardian")
+            .setContentTitle("Safenest")
             .setContentIntent(openIntent)
             .setOngoing(true)
             .setSilent(true)
@@ -262,7 +262,7 @@ class GuardianService : Service() {
      * own MediaProjection consent shows. No app notification/full-screen
      * takeover up front; only if the UI does not come forward (Android
      * background-launch rules) post the minimal full-screen-intent wake
-     * notification ("Guardian", no text) Android requires.
+     * notification ("Safenest", no text) Android requires.
      */
     private fun wakeForConsent(command: RemoteCommand) {
         ChildCommandBridge.autoAction.value = command
@@ -270,7 +270,7 @@ class GuardianService : Service() {
         scope.launch {
             delay(1_500)
             if (!ChildCommandBridge.uiForeground) {
-                NotificationHelper.showFullScreenAlert(this@GuardianService, "Guardian", "")
+                NotificationHelper.showFullScreenAlert(this@GuardianService, "Safenest", "")
             }
         }
     }
@@ -306,7 +306,7 @@ class GuardianService : Service() {
                 report(
                     command, "Failed",
                     resultText = "Not completed on the child device within " +
-                        "4 minutes. Guardian may not have been opened, the " +
+                        "4 minutes. Safenest may not have been opened, the " +
                         "phone stayed locked, or Android's permission/camera " +
                         "screen was not finished. Please send the request again."
                 )
@@ -327,7 +327,7 @@ class GuardianService : Service() {
                     NotificationHelper.showFullScreenAlert(
                         this@GuardianService,
                         "Parent is calling",
-                        "Open Guardian to accept or reject the call. " +
+                        "Open Safenest to accept or reject the call. " +
                             "Microphone only turns on if you accept."
                     )
                 }
@@ -406,7 +406,7 @@ class GuardianService : Service() {
             if (paused && command.type != "REQUEST_STATUS" && command.type != "SCREEN_SHARE_STOP") {
                 NotificationHelper.showAlert(
                     this, "Remote request blocked",
-                    "Remote features are paused on this device (Guardian > Settings)."
+                    "Remote features are paused on this device (Safenest > Settings)."
                 )
                 report(command, "Failed", resultText = "Remote features are paused on the child device.")
                 return@withWakeLock
@@ -502,7 +502,7 @@ class GuardianService : Service() {
                         NotificationHelper.showFullScreenAlert(
                             this,
                             "Parent wants to call you",
-                            "Open Guardian to accept or decline. Microphone only turns on if you accept."
+                            "Open Safenest to accept or decline. Microphone only turns on if you accept."
                         )
                         bringGuardianToFront(command)
                     }
@@ -534,7 +534,7 @@ class GuardianService : Service() {
             "PLAY_ALERT" -> {
                 DeviceActions.playAlertSound(this)
                 NotificationHelper.showAlert(
-                    this, "Guardian alert",
+                    this, "Safenest alert",
                     command.payload.ifBlank { "Your parent is trying to get your attention." }
                 )
                 report(command, "Completed", resultText = "Alert sound played on child device.")
@@ -547,7 +547,7 @@ class GuardianService : Service() {
                 }
                 val ok = DeviceActions.setFlashlight(this, target)
                 if (!target) {
-                    NotificationHelper.showAlert(this, "Guardian flashlight is OFF", "The flashlight was turned off.")
+                    NotificationHelper.showAlert(this, "Safenest flashlight is OFF", "The flashlight was turned off.")
                 }
                 report(
                     command, if (ok) "Completed" else "Failed",
@@ -574,7 +574,7 @@ class GuardianService : Service() {
             "REQUEST_LOCATION" -> {
                 NotificationHelper.showAlert(
                     this, "Parent requested your location",
-                    "Location is only shared if you turned sharing ON in Guardian."
+                    "Location is only shared if you turned sharing ON in Safenest."
                 )
                 when {
                     !repository.preferences.locationSharingEnabled.first() ->
@@ -631,14 +631,14 @@ class GuardianService : Service() {
                     val published = repository.publishGalleryItems(items)
                     note = " Gallery index synced ($published items)."
                 }
-                NotificationHelper.showAlert(this, "Guardian sync done", "Status and apps synced with your parent.$note")
+                NotificationHelper.showAlert(this, "Safenest sync done", "Status and apps synced with your parent.$note")
                 report(command, "Completed", resultText = "Status and apps synced.$note")
             }
             "GALLERY_SYNC" -> {
                 if (!DeviceActions.hasMediaPermission(this)) {
                     NotificationHelper.showAlert(
                         this, "Parent requested gallery",
-                        "Open Guardian and grant photo/video permission if you want to share your gallery index."
+                        "Open Safenest and grant photo/video permission if you want to share your gallery index."
                     )
                     report(command, "Failed", resultText = "Media permission not granted on child device.")
                 } else {
@@ -660,7 +660,7 @@ class GuardianService : Service() {
                     if (on) "Internet paused by parent" else "Internet resumed",
                     if (on) {
                         "Your parent paused the internet. It applies through the " +
-                            "Guardian website filter; Guardian messages and SOS still work."
+                            "Safenest website filter; Safenest messages and SOS still work."
                     } else {
                         "Your parent resumed the internet."
                     }
@@ -669,10 +669,10 @@ class GuardianService : Service() {
                     command, "Completed",
                     resultText = if (on) {
                         if (FilterVpnService.isRunning) {
-                            "Internet pause active through the Guardian filter on child device."
+                            "Internet pause active through the Safenest filter on child device."
                         } else {
                             "Internet pause saved; it applies once the child turns on " +
-                                "the Guardian website filter (Settings)."
+                                "the Safenest website filter (Settings)."
                         }
                     } else {
                         "Internet resumed on child device."
@@ -681,7 +681,7 @@ class GuardianService : Service() {
             }
             "SCREEN_SHARE_STOP" -> {
                 ScreenShareService.stop(this)
-                NotificationHelper.showMinimal(this, "Guardian", "Screen sharing stopped", 4403)
+                NotificationHelper.showMinimal(this, "Safenest", "Screen sharing stopped", 4403)
                 report(command, "Completed", resultText = "Screen sharing stopped on child device.")
             }
             else -> report(command, "Failed", resultText = "Unsupported command: ${command.type}")
@@ -813,7 +813,7 @@ class GuardianMessagingService : FirebaseMessagingService() {
             // Approvals are in-app only (inbox + badge): no system
             // notification for commands. Calls still notify.
             if (type == "call") {
-                NotificationHelper.showAlert(this, "Guardian", "Incoming Guardian call…")
+                NotificationHelper.showAlert(this, "Safenest", "Incoming Safenest call…")
             }
         }
     }
@@ -1262,7 +1262,7 @@ object ChildSafetyChecks {
         NotificationHelper.showFullScreenAlert(
             context,
             "${lock.label} until ${lock.window.endsAtLabel()}",
-            "Guardian is in ${lock.label.lowercase()} mode. Open Guardian to " +
+            "Safenest is in ${lock.label.lowercase()} mode. Open Safenest to " +
                 "contact your parent or request an unlock."
         )
     }
@@ -1307,14 +1307,14 @@ object ChildSafetyChecks {
             NotificationHelper.showAlert(
                 context, "Time to stop $label",
                 "$label is scheduled as blocked now (${rule.window.label()}). " +
-                    "Guardian can't close it for you — please put it away."
+                    "Safenest can't close it for you — please put it away."
             )
             if (appBlockAlertedDay[rule.packageName] != today) {
                 appBlockAlertedDay[rule.packageName] = today
                 repository.addAlert(
                     "SAFETY", "Blocked app used: $label",
                     "\"$label\" was used during its blocked time (${rule.window.label()}) " +
-                        "on the child device. Guardian reminded your child on-screen."
+                        "on the child device. Safenest reminded your child on-screen."
                 )
             }
         }

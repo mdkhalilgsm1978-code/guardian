@@ -13,7 +13,7 @@ import android.provider.Settings
  * no password rules). While active, Android blocks uninstalling
  * Guardian until admin is deactivated in system settings, which makes
  * accidental/casual removal harder. It is fully visible: Android lists
- * "Guardian protection" in Settings > Security > Device admin apps,
+ * "Safenest protection" in Settings > Security > Device admin apps,
  * and the child setup checklist + Settings explain it and gate the
  * in-app route to deactivation behind the parent PIN. Honest limit:
  * anyone holding the phone can still deactivate it in Android Settings
@@ -41,13 +41,13 @@ object GuardianDeviceAdmin {
         false
     }
 
-    /** System consent screen: "Activate Guardian protection?" */
+    /** System consent screen: "Activate Safenest protection?" */
     fun requestIntent(context: Context): Intent =
         Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
             putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component(context))
             putExtra(
                 DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                "Guardian protection makes Guardian harder to uninstall " +
+                "Safenest protection makes Safenest harder to uninstall " +
                     "by accident. It does not wipe, lock or hide anything. " +
                     "You can turn it off later in Android Settings > " +
                     "Security > Device admin apps."

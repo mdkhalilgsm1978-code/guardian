@@ -99,6 +99,7 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
     var filter by remember { mutableStateOf("all") }
     var selected by remember { mutableStateOf<FolderEntry?>(null) }
     var pendingDelete by remember { mutableStateOf<FolderEntry?>(null) }
+    var showAskShare by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { viewModel.refreshFolder() }
     // Unlink / device switch empties the Folder: an open viewer or
@@ -128,7 +129,7 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
     }
     val visible = if (filter == "all") entries else entries.filter { it.kind == filter }
 
-    ScreenScaffold(title = "Folder", onBack = onBack) {
+    ScreenScaffold(title = "Shared", onBack = onBack) {
         LazyColumn(
             Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -146,6 +147,13 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
             }
             if (!connected || !online) {
                 item { DeviceGateCard(viewModel) }
+            }
+            item {
+                PremiumButton(
+                    text = "Ask to share",
+                    onClick = { showAskShare = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
             item {
                 Row(
@@ -193,7 +201,7 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
                         CircularProgressIndicator(color = GuardianColors.Primary)
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            "Loading Folder…",
+                            "Loading shared…",
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -203,10 +211,16 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
                 }
                 visible.isEmpty() -> item {
                     EmptyState(
-                        title = if (connected) "Nothing here yet"
+                        title = if (connected) "Nothing shared yet"
                             else "No device connected",
-                        actionText = "Refresh",
-                        onAction = { viewModel.refreshFolder() }
+                        message = if (connected) {
+                            "Screenshots, photos and voice notes from the child device appear here."
+                        } else "",
+                        actionText = if (connected) "Ask to share" else "Refresh",
+                        onAction = {
+                            if (connected) showAskShare = true
+                            else viewModel.refreshFolder()
+                        }
                     )
                 }
                 else -> {
@@ -273,6 +287,10 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
         }
     }
 
+    if (showAskShare) {
+        AskShareSheet(viewModel = viewModel, onDismiss = { showAskShare = false })
+    }
+
     val current = selected
     if (current != null) {
         FolderViewerDialog(
@@ -292,7 +310,7 @@ fun FolderScreen(viewModel: ParentViewModel, onBack: (() -> Unit)? = null) {
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             icon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
-            title = { Text("Delete from Folder?") },
+            title = { Text("Delete from Shared?") },
             text = {
                 Text("Delete \"${toDelete.name}\"?")
             },
@@ -657,7 +675,7 @@ private fun FolderViewerDialog(
                 )
                 Spacer(Modifier.size(4.dp))
                 Text(
-                    "Saved in Folder",
+                    "Saved in Shared",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

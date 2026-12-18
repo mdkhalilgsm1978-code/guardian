@@ -127,7 +127,7 @@ fun LoginScreen(
             Text("Forgot password?")
         }
         TextButton(onClick = onRegister, modifier = Modifier.fillMaxWidth()) {
-            Text("New to Guardian? Create account")
+            Text("New to Safenest? Create account")
         }
     }
 }

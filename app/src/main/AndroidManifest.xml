@@ -55,7 +55,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Guardian"
+        android:theme="@style/Theme.Safenest"
         android:usesCleartextTraffic="false">
 
         <activity
@@ -91,7 +91,7 @@
             android:foregroundServiceType="dataSync" />
 
         <!-- Website filter: transparent DNS-filter VPN. The child grants
-             Android's VPN consent, a "Guardian filter on" notification and
+             Android's VPN consent, a "Safenest filter on" notification and
              the system VPN icon stay visible, and it can be turned off in
              Guardian Settings. specialUse on Android 14+, dataSync below. -->
         <service

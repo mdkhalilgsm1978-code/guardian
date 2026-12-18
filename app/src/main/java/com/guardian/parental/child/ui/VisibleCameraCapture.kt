@@ -103,7 +103,7 @@ fun VisibleCameraCapture(
                 .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            Text("Guardian camera", color = Color.White)
+            Text("Safenest camera", color = Color.White)
         }
     }
 }

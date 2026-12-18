@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Guardian v1.5.0 palette: deep teal primary, indigo secondary, amber
+ * Safenest v1.6.0 palette (from Safenest design + logo): deep teal primary, orange-heart secondary, amber
  * accent, on a soft mint-grey (light) / deep teal-ink (dark) ground.
  *
  * Legacy field names are kept (existing screens reference them):
@@ -26,21 +26,21 @@ import androidx.compose.ui.unit.sp
  * both themes work.
  */
 object GuardianColors {
-    // Brand / semantic (v1.5.0)
+    // Brand / semantic (Safenest)
     val Primary = Color(0xFF0F766E)          // deep teal
     val PrimaryBright = Color(0xFF14B8A6)    // teal, dark-theme primary
-    val Indigo = Color(0xFF4F46E5)           // secondary
-    val IndigoBright = Color(0xFF818CF8)
+    val Indigo = Color(0xFFF59E0B)           // orange heart (legacy name)
+    val IndigoBright = Color(0xFFFBBF24)
     val Amber = Color(0xFFF59E0B)            // accent
     val SecondaryBlue = IndigoBright         // legacy name
-    val DarkNavy = Color(0xFF0A1A1E)         // deep teal-ink (dark ground)
-    val BgLight = Color(0xFFF4F8F7)          // soft mint-grey
-    val Ink = Color(0xFF12211F)
-    val Slate = Color(0xFF5B6B68)
-    val Border = Color(0xFFDCE8E4)
-    val DarkBorder = Color(0xFF234046)
-    val DarkCard = Color(0xFF10262B)
-    val DarkCardElevated = Color(0xFF16313A)
+    val DarkNavy = Color(0xFF0C1614)         // deep teal-ink (dark ground)
+    val BgLight = Color(0xFFFAF9F5)          // warm off-white (design)
+    val Ink = Color(0xFF10211E)
+    val Slate = Color(0xFF5B6B67)
+    val Border = Color(0xFFDDE7E4)
+    val DarkBorder = Color(0xFF25352F)
+    val DarkCard = Color(0xFF14201E)
+    val DarkCardElevated = Color(0xFF1B2A27)
 
     // Legacy names, remapped to the new palette (dark-theme semantics).
     val Background = DarkNavy
@@ -64,8 +64,8 @@ object GuardianColors {
 
 /** One spacing scale for every screen (dp). */
 object GuardianSpacing {
-    val screen = 16.dp
-    val cardPadding = 16.dp
+    val screen = 20.dp
+    val cardPadding = 18.dp
     val sectionGap = 16.dp
     val itemGap = 12.dp
     val tightGap = 8.dp
@@ -75,23 +75,23 @@ object GuardianSpacing {
 
 /** One radius scale: buttons/inputs, cards, sheets, pills. */
 object GuardianRadius {
-    val button = 16.dp
-    val input = 16.dp
-    val card = 20.dp
+    val button = 18.dp
+    val input = 18.dp
+    val card = 24.dp
     val sheet = 24.dp
-    val badge = 14.dp
+    val badge = 16.dp
     val pill = 50.dp
 }
 
 private val LightScheme = lightColorScheme(
     primary = GuardianColors.Primary,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFCCFBF1),
-    onPrimaryContainer = Color(0xFF134E4A),
+    primaryContainer = Color(0xFFDDF1EE),
+    onPrimaryContainer = Color(0xFF0B4F4A),
     secondary = GuardianColors.Indigo,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE0E7FF),
-    onSecondaryContainer = Color(0xFF312E81),
+    secondaryContainer = Color(0xFFFFEFD1),
+    onSecondaryContainer = Color(0xFF7A4A00),
     tertiary = Color(0xFFB45309),
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFFEF3C7),
@@ -100,7 +100,7 @@ private val LightScheme = lightColorScheme(
     onBackground = GuardianColors.LightText,
     surface = GuardianColors.LightCard,
     onSurface = GuardianColors.LightText,
-    surfaceVariant = Color(0xFFE6EFEC),
+    surfaceVariant = Color(0xFFEEF3F2),
     onSurfaceVariant = GuardianColors.LightSecondaryText,
     surfaceTint = GuardianColors.Primary,
     inverseSurface = GuardianColors.DarkNavy,
@@ -110,9 +110,9 @@ private val LightScheme = lightColorScheme(
     onError = Color.White,
     errorContainer = Color(0xFFFFE4E6),
     onErrorContainer = Color(0xFF881337),
-    outline = Color(0xFFB9CCC6),
+    outline = Color(0xFFC9D8D4),
     outlineVariant = GuardianColors.Border,
-    scrim = Color(0xFF0A1A1E)
+    scrim = Color(0xFF0C1614)
 )
 
 private val DarkScheme = darkColorScheme(
@@ -121,9 +121,9 @@ private val DarkScheme = darkColorScheme(
     primaryContainer = Color(0xFF115E59),
     onPrimaryContainer = Color(0xFFCCFBF1),
     secondary = GuardianColors.IndigoBright,
-    onSecondary = Color(0xFF1E1B4B),
-    secondaryContainer = Color(0xFF3730A3),
-    onSecondaryContainer = Color(0xFFE0E7FF),
+    onSecondary = Color(0xFF451A03),
+    secondaryContainer = Color(0xFF7A4A00),
+    onSecondaryContainer = Color(0xFFFFEFD1),
     tertiary = Color(0xFFFBBF24),
     onTertiary = Color(0xFF451A03),
     tertiaryContainer = Color(0xFF92400E),

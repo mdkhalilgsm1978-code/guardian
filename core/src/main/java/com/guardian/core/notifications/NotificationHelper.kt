@@ -24,7 +24,7 @@ object NotificationHelper {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ALERTS, "Safety alerts", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "SOS, battery, screen-time and safety alerts from Guardian"
+                description = "SOS, battery, screen-time and safety alerts from Safenest"
             }
         )
         manager.createNotificationChannel(
@@ -44,7 +44,7 @@ object NotificationHelper {
         )
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_BACKGROUND, "Background connection", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "Minimal silent notification while Guardian stays connected in the background"
+                description = "Minimal silent notification while Safenest stays connected in the background"
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -81,7 +81,7 @@ object NotificationHelper {
      * Small silent notification (v1.5.0 capture/share/open-app). Never
      * heads-up, never full-screen. Auto-approved capture/share posts no
      * alert at all; only the Android-required foreground-service
-     * notification (IMPORTANCE_MIN, title "Guardian") remains, plus the
+     * notification (IMPORTANCE_MIN, title "Safenest") remains, plus the
      * system camera/mic/screen indicators.
      */
     fun showMinimal(context: Context, title: String, body: String = "", notificationId: Int = 4400) {

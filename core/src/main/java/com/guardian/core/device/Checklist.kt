@@ -27,7 +27,7 @@ object ChecklistKeys {
     val ITEMS: List<Triple<String, String, String>> = listOf(
         Triple(
             NOTIFICATIONS, "Notifications",
-            "Guardian alerts and call wake-ups can be shown."
+            "Safenest alerts and call wake-ups can be shown."
         ),
         Triple(
             LOCATION, "Location permission",
@@ -52,7 +52,7 @@ object ChecklistKeys {
         Triple(
             BATTERY_OPTIMIZATION, "Battery optimization off",
             "Lets requests arrive with the screen off. On Realme/Oppo: " +
-                "choose No restrictions for Guardian and turn Background " +
+                "choose No restrictions for Safenest and turn Background " +
                 "autostart ON — if this tick still does not appear, tap " +
                 "\"I did this\" to confirm it yourself."
         ),
@@ -66,7 +66,7 @@ object ChecklistKeys {
         ),
         Triple(
             DEVICE_ADMIN, "Uninstall protection",
-            "Device admin makes uninstalling Guardian harder."
+            "Device admin makes uninstalling Safenest harder."
         )
     )
 }

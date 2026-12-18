@@ -28,6 +28,9 @@ import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderShared
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
@@ -66,7 +69,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.guardian.core.data.PairedDevice
-import com.guardian.core.designsystem.ConfirmationDialog
 import com.guardian.core.designsystem.DeviceConnectionStatus
 import com.guardian.core.designsystem.GuardianColors
 import com.guardian.core.designsystem.GuardianLogo
@@ -119,6 +121,7 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
     val internetPaused = rules.ruleValue("internet_pause") == "on"
     val mostUsed = todayUsage.maxByOrNull { it.foregroundMillis }
     var cameraChoice by remember { mutableStateOf<String?>(null) }
+    var showScreenTimeSheet by remember { mutableStateOf(false) }
     val report = viewModel.weeklyReport
     val dayLabels = report.dailyMinutes.map {
         SimpleDateFormat("EEE", Locale.getDefault()).format(Date(it.first))
@@ -168,7 +171,27 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
         StatusMessageCard(viewModel)
 
         // In-app update banner (only when a newer release exists).
-        UpdateBanner(viewModel)
+        UpdateBanner(viewModel, onOpenUpdate = { navigate(Routes.APP_UPDATE) })
+
+        if (enrolled == null) {
+            if (devices.isEmpty()) {
+                FirstRunWelcome(onPair = { navigate(Routes.PAIR) })
+            } else {
+                SectionCard {
+                    Text("No device connected", fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(12.dp))
+                    PremiumButton(
+                        text = "Pair a device",
+                        onClick = { navigate(Routes.PAIR) },
+                        modifier = Modifier.fillMaxWidth(),
+                        icon = Icons.Rounded.Link
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            return@Column
+        }
 
         // Connected child device.
         GSectionHeader(
@@ -283,7 +306,7 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                     icon = Icons.Rounded.AccessTime,
                     color = GuardianBlue,
                     modifier = Modifier.weight(1f)
-                ) { navigate(Routes.SCREEN_TIME) }
+                ) { showScreenTimeSheet = true }
                 GQuickCard(
                     title = tr(lang, "nav_apps", "Apps", "অ্যাপস"),
                     subtitle = if (enrolled == null) "Unknown"
@@ -444,6 +467,9 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                GToolItem("Children", Icons.Rounded.People, GuardianBlue) { navigate(Routes.CHILDREN) }
+                GToolItem("Activity", Icons.Rounded.History, GuardianColors.Accent) { navigate(Routes.ACTIVITY) }
+                GToolItem("Shared", Icons.Rounded.FolderShared, GuardianColors.SecondaryAccent) { navigate(Routes.FOLDER) }
                 GToolItem("Messages", Icons.Rounded.Send, GuardianBlue) { navigate(Routes.MESSAGES) }
                 GToolItem("Commands", Icons.Rounded.Shield, GuardianColors.Accent) { navigate(Routes.COMMANDS) }
                 GToolItem("Gallery", Icons.Rounded.PhotoLibrary, GuardianColors.SecondaryAccent) { navigate(Routes.GALLERY) }
@@ -541,6 +567,17 @@ fun DashboardScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
         }
 
         Spacer(Modifier.height(8.dp))
+    }
+
+    if (showScreenTimeSheet) {
+        ScreenTimeSheet(
+            viewModel = viewModel,
+            onOpenFull = {
+                showScreenTimeSheet = false
+                navigate(Routes.SCREEN_TIME)
+            },
+            onDismiss = { showScreenTimeSheet = false }
+        )
     }
 
     cameraChoice?.let { kind ->
@@ -783,10 +820,11 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
     }
 
     deviceToUnlink?.let { device ->
-        ConfirmationDialog(
-            title = "Unlink device?",
-            message = "Unlink ${device.deviceName}?",
-            confirmText = "Unlink",
+        ConfirmSheet(
+            title = "Unpair device?",
+            message = "Unpair ${device.deviceName}?",
+            confirmText = "Unpair",
+            danger = true,
             onConfirm = {
                 viewModel.unlinkDevice(device)
                 deviceToUnlink = null
@@ -795,10 +833,11 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
         )
     }
     deviceToRevoke?.let { device ->
-        ConfirmationDialog(
+        ConfirmSheet(
             title = "Revoke access?",
             message = "Revoke ${device.deviceName}?",
             confirmText = "Revoke",
+            danger = true,
             onConfirm = {
                 viewModel.revokeDevice(device)
                 deviceToRevoke = null
@@ -811,7 +850,11 @@ fun DevicesScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
 /** Legacy route entry points, now backed by the premium screens. */
 @Composable
 fun ActivityScreen(viewModel: ParentViewModel, navigate: (String) -> Unit) {
-    ReportsScreen(viewModel = viewModel, navigate = navigate)
+    ActivityLogScreen(
+        viewModel = viewModel,
+        onBack = { navigate(Routes.HOME) },
+        navigate = navigate
+    )
 }
 
 @Composable

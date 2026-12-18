@@ -812,7 +812,7 @@ class ParentViewModel @Inject constructor(
             }
             if (newPin == null) {
                 repository.preferences.setParentLockPin(null, null)
-                onResult(true, "App-lock PIN removed. Guardian Parent will open without a PIN.")
+                onResult(true, "App-lock PIN removed. Safenest Parent will open without a PIN.")
                 return@launch
             }
             if (!PinManager.isValidPinFormat(newPin)) {
@@ -825,7 +825,7 @@ class ParentViewModel @Inject constructor(
             )
             onResult(
                 true,
-                "App-lock PIN saved. Guardian Parent will ask for it when " +
+                "App-lock PIN saved. Safenest Parent will ask for it when " +
                     "the app opens" +
                     if (parentLockTimeoutMinutes.value < 0) "."
                     else " and after ${parentLockTimeoutMinutes.value} minute(s) in the background."
@@ -887,7 +887,7 @@ class ParentViewModel @Inject constructor(
             repository.preferences.setParentLockPin(
                 PinManager.hashPin(newPin, salt), salt
             )
-            onResult(true, "PIN reset. Use your new PIN to unlock Guardian.")
+            onResult(true, "PIN reset. Use your new PIN to unlock Safenest.")
         }
     }
 
@@ -1459,7 +1459,7 @@ class ParentViewModel @Inject constructor(
     }
 
     fun showTestNotification() {
-        NotificationHelper.showAlert(appContext, "Guardian", "Notifications on")
+        NotificationHelper.showAlert(appContext, "Safenest", "Notifications on")
     }
 
     // ---- v1.3.0: appearance / device selection ----
@@ -1722,7 +1722,7 @@ class ParentViewModel @Inject constructor(
             }
             val locations = recentLocations.value
             val summary = buildString {
-                append("Guardian weekly report\n")
+                append("Safenest weekly report\n")
                 append("Screen time (last 7 days): ${total / 60}h ${total % 60}m")
                 append(" • Today: ${today / 60}h ${today % 60}m")
                 append(" • Daily limit: ${limit / 60}h ${limit % 60}m\n")

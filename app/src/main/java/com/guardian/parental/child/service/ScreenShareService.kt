@@ -52,7 +52,7 @@ import java.io.ByteArrayOutputStream
  * when not auto-approved, the in-app approval). No full-screen
  * timer/stop/countdown UI: auto-approved = no app alert, only the
  * Android-required FGS notification minimized to silent IMPORTANCE_MIN
- * ("Guardian") plus the system screen/mic indicators; not
+ * ("Safenest") plus the system screen/mic indicators; not
  * auto-approved = one small notification with Stop.
  *
  * Sharing writes a JPEG frame about every 700ms (frameBase64) and,
@@ -221,7 +221,7 @@ class ScreenShareService : Service() {
         }, Handler(HandlerThread("guardian-capture").also { readerThread = it; it.start() }.looper))
 
         virtualDisplay = projection.createVirtualDisplay(
-            "GuardianScreenShare",
+            "SafenestScreenShare",
             width,
             height,
             density,
@@ -355,7 +355,7 @@ class ScreenShareService : Service() {
                     resultText = "Screenshot taken on child device. It is in Folder."
                 )
                 if (!autoApproved) {
-                    NotificationHelper.showMinimal(this, "Guardian", "Screenshot sent", 4402)
+                    NotificationHelper.showMinimal(this, "Safenest", "Screenshot sent", 4402)
                 }
             } else {
                 repo.reportCommandResult(
@@ -404,7 +404,7 @@ class ScreenShareService : Service() {
             // indicators still show; Stop lives in Guardian Settings.
             return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_BACKGROUND)
                 .setSmallIcon(com.guardian.core.R.drawable.ic_stat_guardian)
-                .setContentTitle("Guardian")
+                .setContentTitle("Safenest")
                 .setContentIntent(openIntent)
                 .setOngoing(true)
                 .setSilent(true)
@@ -419,7 +419,7 @@ class ScreenShareService : Service() {
         val isScreenshot = screenshotCommandRemoteId.isNotBlank()
         return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_SHARING)
             .setSmallIcon(com.guardian.core.R.drawable.ic_stat_guardian)
-            .setContentTitle(if (isScreenshot) "Guardian screenshot" else "Guardian screen sharing")
+            .setContentTitle(if (isScreenshot) "Safenest screenshot" else "Safenest screen sharing")
             .setContentIntent(openIntent)
             .apply { if (!isScreenshot) addAction(0, "Stop", stopIntent) }
             .setOngoing(true)

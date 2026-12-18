@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  *
  * Notification: auto-approved = no app alert at all, only the
  * Android-required FGS notification minimized to silent
- * IMPORTANCE_MIN, title "Guardian", no text. Not auto-approved = one
+ * IMPORTANCE_MIN, title "Safenest", no text. Not auto-approved = one
  * small low-importance notification with a Stop action.
  *
  * If Android refuses a background camera-FGS start (Android 12+/14
@@ -156,7 +156,7 @@ class CameraCaptureService : Service() {
         scope.launch {
             delay(1_500)
             if (!ChildCommandBridge.uiForeground) {
-                NotificationHelper.showFullScreenAlert(this@CameraCaptureService, "Guardian", "")
+                NotificationHelper.showFullScreenAlert(this@CameraCaptureService, "Safenest", "")
             }
         }
     }
@@ -252,7 +252,7 @@ class CameraCaptureService : Service() {
             // silent IMPORTANCE_MIN channel, title only, no text/alert.
             return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_BACKGROUND)
                 .setSmallIcon(com.guardian.core.R.drawable.ic_stat_guardian)
-                .setContentTitle("Guardian")
+                .setContentTitle("Safenest")
                 .setContentIntent(openIntent)
                 .setOngoing(true)
                 .setSilent(true)
@@ -266,7 +266,7 @@ class CameraCaptureService : Service() {
         )
         return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_SHARING)
             .setSmallIcon(com.guardian.core.R.drawable.ic_stat_guardian)
-            .setContentTitle("Guardian camera")
+            .setContentTitle("Safenest camera")
             .setContentIntent(openIntent)
             .addAction(0, "Stop", stopIntent)
             .setOngoing(true)

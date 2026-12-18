@@ -72,8 +72,8 @@ object DeviceActions {
                 NotificationHelper.ensureChannels(context)
                 val builder = NotificationCompat.Builder(context, NotificationHelper.CHANNEL_SHARING)
                     .setSmallIcon(R.drawable.ic_stat_guardian)
-                    .setContentTitle("Guardian flashlight is ON")
-                    .setContentText("Your parent turned the flashlight on. Tap to open Guardian and stop it.")
+                    .setContentTitle("Safenest flashlight is ON")
+                    .setContentText("Your parent turned the flashlight on. Tap to open Safenest and stop it.")
                     .setOngoing(true)
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
@@ -121,7 +121,7 @@ object DeviceActions {
             ?: return "App $packageName is not installed or has no launcher screen on the child device."
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         // Minimal small notification only (v1.5.0) — no alert/full-screen.
-        NotificationHelper.showMinimal(context, "Guardian", "Opening $appLabel", 4401)
+        NotificationHelper.showMinimal(context, "Safenest", "Opening $appLabel", 4401)
         return try {
             context.startActivity(launch)
             "Opened $appLabel on the child device."

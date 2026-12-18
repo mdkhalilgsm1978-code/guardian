@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.6.0 — Safenest (versionCode 11)
+- Renamed user-facing branding Guardian -> Safenest (launcher label,
+  headers, notifications, dialogs); package and signing unchanged.
+- Full UI update from Safenest design: deep teal #0B4F4A/#0F766E,
+  mint, warm off-white #FAF9F5, orange-heart accent, dark theme,
+  24dp cards, 18dp buttons, Inter-style typography.
+- New logo (teal shield, family, orange heart): launcher icons all
+  densities + adaptive foreground padded, in-app logo replaced.
+- Bottom nav Home/Devices/Shared/Profile; Folder renamed Shared.
+- New screens: Children, Activity log, Edit profile, App update,
+  first-run welcome, sign-out/unpair/ask-to-share/screen-time sheets
+  — all wired to existing real data, honest empty states.
+
 ## 1.5.1 — Clean empty states + profile (versionCode 10)
 - No paired device: Folder, Gallery and Apps are completely empty;
   legacy cached media/gallery/synced-apps purged (paired-but-offline

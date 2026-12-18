@@ -48,7 +48,7 @@ import javax.inject.Inject
  * Apps that use DNS-over-HTTPS/TLS, Android Private DNS, hardcoded IPs or
  * IPv6 DNS can bypass it, and the category lists are small samples, not a
  * commercial blocklist. The child must grant Android's VPN consent, a
- * "Guardian filter on" notification + the system VPN key icon stay visible
+ * "Safenest filter on" notification + the system VPN key icon stay visible
  * the whole time, and the child can turn it off in Guardian Settings.
  */
 @AndroidEntryPoint
@@ -108,7 +108,7 @@ class FilterVpnService : VpnService() {
                 isRunning = false
                 _lastError.value =
                     "Website filter could not start. Android VPN permission " +
-                        "may be missing — open Guardian > Settings and tap " +
+                        "may be missing — open Safenest > Settings and tap " +
                         "\"Grant VPN permission\"."
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -149,7 +149,7 @@ class FilterVpnService : VpnService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val builder = Builder()
-            .setSession("Guardian filter")
+            .setSession("Safenest filter")
             .setMtu(1500)
             .addAddress("10.8.0.2", 32)
             .addDnsServer(DNS_SERVER)
@@ -208,13 +208,13 @@ class FilterVpnService : VpnService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val text = if (internetPaused) {
-            "Internet is paused by your parent. Guardian messages and SOS still work."
+            "Internet is paused by your parent. Safenest messages and SOS still work."
         } else {
-            "Website filter is on. Tap to open Guardian."
+            "Website filter is on. Tap to open Safenest."
         }
         return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_SHARING)
             .setSmallIcon(com.guardian.core.R.drawable.ic_stat_guardian)
-            .setContentTitle("Guardian filter on")
+            .setContentTitle("Safenest filter on")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(openIntent)
@@ -495,7 +495,7 @@ class FilterVpnService : VpnService() {
                 // toggle stays on and the filter starts next app open.
                 _lastError.value =
                     "Website filter could not start (${e.message ?: "Android refused"}). " +
-                        "Open Guardian and try again."
+                        "Open Safenest and try again."
                 false
             }
         }

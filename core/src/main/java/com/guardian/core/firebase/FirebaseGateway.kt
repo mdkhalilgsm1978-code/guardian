@@ -465,7 +465,7 @@ class FirebaseGateway(private val context: Context) {
             return Result.failure(
                 IllegalStateException(
                     "File is %.1f MB. Without Firebase Storage (Blaze billing), ".format(mb) +
-                        "Guardian transfers files through Firestore with an 8 MB limit, " +
+                        "Safenest transfers files through Firestore with an 8 MB limit, " +
                         "so this file was not sent. Videos/gallery files over 8 MB " +
                         "need to be shared another way."
                 )
@@ -639,7 +639,7 @@ class FirebaseGateway(private val context: Context) {
             return Result.failure(
                 IllegalStateException(
                     "File is %.1f MB. Without Firebase Storage (Blaze billing), ".format(mb) +
-                        "Guardian transfers files through Firestore with an 8 MB limit, " +
+                        "Safenest transfers files through Firestore with an 8 MB limit, " +
                         "so this file was not sent. Videos/gallery files over 8 MB " +
                         "need to be shared another way."
                 )

@@ -99,11 +99,11 @@ private fun IconBadge(icon: ImageVector, contentDescription: String?, tint: Colo
 fun GuardianLogo(modifier: Modifier = Modifier, sizeDp: Int = 72) {
     Image(
         painter = painterResource(com.guardian.core.R.drawable.guardian_logo),
-        contentDescription = "Guardian logo",
+        contentDescription = "Safenest logo",
         contentScale = ContentScale.Crop,
         modifier = modifier.size(sizeDp.dp)
             .clip(RoundedCornerShape((sizeDp / 4).dp))
-            .semantics { contentDescription = "Guardian logo" }
+            .semantics { contentDescription = "Safenest logo" }
     )
 }
 
@@ -298,7 +298,7 @@ fun AvatarInitial(name: String, sizeDp: Int = 48, modifier: Modifier = Modifier)
         modifier = modifier
             .size(sizeDp.dp)
             .background(
-                Brush.linearGradient(listOf(GuardianColors.PrimaryBright, GuardianColors.Indigo)),
+                Brush.linearGradient(listOf(GuardianColors.Primary, GuardianColors.PrimaryBright)),
                 CircleShape
             )
             .semantics { contentDescription = name },
@@ -440,7 +440,7 @@ fun ProgressRing(
             )
             if (clamped > 0f) {
                 drawArc(
-                    brush = Brush.linearGradient(listOf(GuardianColors.IndigoBright, color)),
+                    brush = Brush.linearGradient(listOf(GuardianColors.PrimaryBright, color)),
                     startAngle = -90f,
                     sweepAngle = 360f * clamped,
                     useCenter = false,
@@ -762,7 +762,7 @@ fun BarChart(values: List<Long>, labels: List<String>, modifier: Modifier = Modi
                     val barHeight = ((value.toFloat() / maxValue) * (size.height - 16f)).coerceAtLeast(4f)
                     drawRoundRect(
                         brush = Brush.verticalGradient(
-                            listOf(GuardianColors.PrimaryBright, GuardianColors.Indigo)
+                            listOf(GuardianColors.PrimaryBright, GuardianColors.Primary)
                         ),
                         topLeft = Offset(index * slotWidth + (slotWidth - barWidth) / 2f, size.height - barHeight),
                         size = Size(barWidth, barHeight),

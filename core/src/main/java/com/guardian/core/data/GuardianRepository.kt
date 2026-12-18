@@ -1480,7 +1480,7 @@ class GuardianRepository(
         _pairingLink.value = PairingLinkState(waiting = true, parentEmail = email, deviceId = deviceId)
         startChildLinkListener()
         return Result.success(
-            "Request sent to $email. Keep Guardian open on both phones — " +
+            "Request sent to $email. Keep Safenest open on both phones — " +
                 "this phone connects automatically when the parent app sees it.")
     }
 
@@ -1708,7 +1708,7 @@ class GuardianRepository(
         if (freshPairing) {
             addAlert(
                 "SYNC", "Device connected",
-                data.str("deviceName", "Child device") + " is now connected to Guardian Parent."
+                data.str("deviceName", "Child device") + " is now connected to Safenest Parent."
             )
         }
     }
@@ -2317,7 +2317,7 @@ class GuardianRepository(
                         database.alertDao().insert(
                             SafetyAlert(
                                 type = data.str("type", "SAFETY"),
-                                title = data.str("title", "Guardian alert"),
+                                title = data.str("title", "Safenest alert"),
                                 body = data.str("body", ""),
                                 createdAtMillis = data.long("createdAtMillis"),
                                 read = cloudRead,
@@ -2910,7 +2910,7 @@ class GuardianRepository(
                 if (failures > 0) "; $failures item(s) could not be deleted " +
                     "(will retry next cleanup)." else "."
             preferences.setLastCleanup(now, report)
-            android.util.Log.i("GuardianCleanup", report)
+            android.util.Log.i("SafenestCleanup", report)
             return report
         } finally {
             cleanupRunning.set(false)

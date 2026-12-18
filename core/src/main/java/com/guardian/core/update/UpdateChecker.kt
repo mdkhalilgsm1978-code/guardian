@@ -58,7 +58,7 @@ object UpdateChecker {
         // The signed release asset is exactly "Guardian.apk" (the debug
         // build is "Guardian-debug.apk" and must never be offered).
         var apkUrl = ""
-        val nameMatch = Regex("\"name\"\\s*:\\s*\"Guardian\\.apk\"").find(json)
+        val nameMatch = Regex("\"name\"\\s*:\\s*\"Safenest\\.apk\"").find(json)
         if (nameMatch != null) {
             val after = json.substring(nameMatch.range.last)
             apkUrl = stringField(after, "browser_download_url") ?: ""
@@ -91,7 +91,7 @@ object UpdateChecker {
                 connectTimeout = 10_000
                 readTimeout = 10_000
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "Guardian-Android")
+                setRequestProperty("User-Agent", "Safenest-Android")
             }
             val code = connection.responseCode
             if (code == 403 || code == 429) {

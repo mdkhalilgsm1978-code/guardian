@@ -658,8 +658,6 @@ fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
     val todayUsage by viewModel.todayUsage.collectAsStateWithLifecycle()
     val weekUsage by viewModel.weekUsage.collectAsStateWithLifecycle()
     val syncedApps by viewModel.syncedApps.collectAsStateWithLifecycle()
-    val alerts by viewModel.alerts.collectAsStateWithLifecycle()
-    val commands by viewModel.commands.collectAsStateWithLifecycle()
     val dailyLimit by viewModel.dailyLimitMinutes.collectAsStateWithLifecycle()
     var tab by remember { mutableStateOf(1) } // Daily / Weekly / Monthly
 
@@ -778,7 +776,7 @@ fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
                     onClick = {
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "Guardian weekly report")
+                            putExtra(Intent.EXTRA_SUBJECT, "Safenest weekly report")
                             putExtra(Intent.EXTRA_TEXT, report.summaryText)
                         }
                         try {
@@ -798,47 +796,12 @@ fun ReportsScreen(viewModel: ParentViewModel, navigate: (String) -> Unit = {}) {
             }
         }
 
-        GSectionHeader("Activity history", "Commands") { navigate(Routes.COMMANDS) }
-        SectionCard {
-            if (commands.isEmpty() && alerts.isEmpty()) {
-                Text("No activity",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                commands.take(5).forEach { command ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(command.type, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                Format.relativeTime(command.createdAtMillis, System.currentTimeMillis()),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        GCommandPill(command.status)
-                    }
-                }
-                alerts.take(5).forEach { alert ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(alertIcon(alert.type), contentDescription = null,
-                            tint = alertColor(alert.type), modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(alert.title, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                Format.relativeTime(alert.createdAtMillis, System.currentTimeMillis()),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        if (!alert.read) GPill("NEW", GuardianColors.SecondaryAccent)
-                    }
-                }
+        GSectionHeader("Activity log", "Open") { navigate(Routes.ACTIVITY) }
+        SectionCard(onClick = { navigate(Routes.ACTIVITY) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.History, contentDescription = null, tint = GuardianBlue)
+                Spacer(Modifier.width(10.dp))
+                Text("Alerts and requests, newest first", Modifier.weight(1f))
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -1021,7 +984,7 @@ fun LocationSafetyScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                 SecondaryButton(
                     text = "Open in Maps",
                     onClick = {
-                        latest?.let { openMaps(context, it.latitude, it.longitude, "Guardian") }
+                        latest?.let { openMaps(context, it.latitude, it.longitude, "Safenest") }
                     },
                     modifier = Modifier.weight(1f),
                     enabled = latest != null
@@ -1115,7 +1078,7 @@ fun LocationSafetyScreen(viewModel: ParentViewModel, onBack: () -> Unit) {
                         style = MaterialTheme.typography.labelLarge)
                     records.forEach { record ->
                         LocationHistoryRow(record) {
-                            openMaps(context, record.latitude, record.longitude, "Guardian")
+                            openMaps(context, record.latitude, record.longitude, "Safenest")
                         }
                     }
                 }

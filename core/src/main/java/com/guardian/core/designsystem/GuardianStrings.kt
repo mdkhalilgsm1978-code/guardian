@@ -113,10 +113,10 @@ object GuardianStrings {
         "settings_location_history" to "Location history",
         "settings_switch_mode" to "Switch mode",
         "settings_sign_out" to "Sign out",
-        "settings_about" to "About Guardian",
+        "settings_about" to "About Safenest",
         "settings_version" to "Version",
         // Child home
-        "child_home_title" to "My Guardian",
+        "child_home_title" to "My Safenest",
         "child_connected_to" to "Connected to",
         "child_not_connected" to "Not connected yet",
         "child_sharing_on" to "Sharing is on",
@@ -133,7 +133,7 @@ object GuardianStrings {
         "child_permissions" to "Permissions",
         "child_safety_rules" to "Safety rules",
         "child_call_parent" to "Call parent",
-        "child_visible_notice" to "Guardian is visible — nothing is hidden."
+        "child_visible_notice" to "Safenest is visible — nothing is hidden."
     )
 
     private val BN: Map<String, String> = mapOf(
@@ -231,10 +231,10 @@ object GuardianStrings {
         "settings_location_history" to "অবস্থানের ইতিহাস",
         "settings_switch_mode" to "মোড পরিবর্তন করুন",
         "settings_sign_out" to "সাইন আউট",
-        "settings_about" to "Guardian সম্পর্কে",
+        "settings_about" to "Safenest সম্পর্কে",
         "settings_version" to "সংস্করণ",
         // Child home
-        "child_home_title" to "আমার Guardian",
+        "child_home_title" to "আমার Safenest",
         "child_connected_to" to "যুক্ত আছে",
         "child_not_connected" to "এখনো যুক্ত হয়নি",
         "child_sharing_on" to "শেয়ারিং চালু আছে",
@@ -251,6 +251,6 @@ object GuardianStrings {
         "child_permissions" to "অনুমতি",
         "child_safety_rules" to "নিরাপত্তা নিয়ম",
         "child_call_parent" to "অভিভাবককে কল করুন",
-        "child_visible_notice" to "Guardian দৃশ্যমান — কিছুই লুকানো নয়।"
+        "child_visible_notice" to "Safenest দৃশ্যমান — কিছুই লুকানো নয়।"
     )
 }

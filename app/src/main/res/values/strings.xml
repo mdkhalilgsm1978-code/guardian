@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Guardian</string>
-    <string name="device_admin_label">Guardian protection</string>
-    <string name="device_admin_description">Makes Guardian harder to uninstall by accident. Does not wipe, lock or hide anything.</string>
+    <string name="app_name">Safenest</string>
+    <string name="device_admin_label">Safenest protection</string>
+    <string name="device_admin_description">Makes Safenest harder to uninstall by accident. Does not wipe, lock or hide anything.</string>
 </resources>

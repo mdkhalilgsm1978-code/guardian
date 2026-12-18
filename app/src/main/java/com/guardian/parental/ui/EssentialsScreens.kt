@@ -74,7 +74,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
     fun tryBiometric() {
         val act = activity ?: return
         BiometricHelper.authenticate(
-            act, "Unlock Guardian", "Confirm it is you",
+            act, "Unlock Safenest", "Confirm it is you",
             onSuccess = { onUnlocked() },
             onError = { message = it }
         )
@@ -98,7 +98,7 @@ fun ParentLockScreen(viewModel: ParentViewModel, onUnlocked: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Guardian is locked",
+            "Safenest is locked",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -214,12 +214,12 @@ fun openUpdateDownload(context: android.content.Context, viewModel: ParentViewMo
 
 /** Home banner shown only when a newer, non-dismissed release exists. */
 @Composable
-fun UpdateBanner(viewModel: ParentViewModel) {
+fun UpdateBanner(viewModel: ParentViewModel, onOpenUpdate: (() -> Unit)? = null) {
     val context = LocalContext.current
     val available by viewModel.updateAvailable.collectAsStateWithLifecycle()
     val info by viewModel.updateInfo.collectAsStateWithLifecycle()
     if (!available || info == null) return
-    SectionCard {
+    SectionCard(onClick = onOpenUpdate) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Rounded.SystemUpdate, contentDescription = null,
@@ -228,7 +228,7 @@ fun UpdateBanner(viewModel: ParentViewModel) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    "Guardian ${info!!.tag} is available",
+                    "Safenest ${info!!.tag} is available",
                     fontWeight = FontWeight.Bold
                 )
                 Text(

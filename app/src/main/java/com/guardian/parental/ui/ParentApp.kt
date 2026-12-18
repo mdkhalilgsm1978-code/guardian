@@ -8,12 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -31,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -83,10 +79,13 @@ object Routes {
     const val INTERNET = "internet"
     const val REWARDS = "rewards"
     const val FILTER = "website_filter"
+    const val CHILDREN = "children"
+    const val EDIT_PROFILE = "edit_profile"
+    const val APP_UPDATE = "app_update"
 }
 
 private val bottomRoutes = listOf(
-    Routes.HOME, Routes.DEVICES, Routes.FOLDER, Routes.NOTIFICATIONS, Routes.PROFILE
+    Routes.HOME, Routes.DEVICES, Routes.FOLDER, Routes.PROFILE
 )
 
 @Composable
@@ -94,8 +93,6 @@ fun ParentApp(viewModel: ParentViewModel) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val alerts by viewModel.alerts.collectAsStateWithLifecycle()
-    val unreadAlerts = alerts.count { !it.read }
     val sessionEmail by viewModel.sessionEmail.collectAsStateWithLifecycle()
     val lang by viewModel.language.collectAsStateWithLifecycle()
     val verificationEmail by viewModel.emailVerificationEmail.collectAsStateWithLifecycle()
@@ -199,25 +196,8 @@ fun ParentApp(viewModel: ParentViewModel) {
                         NavigationBarItem(
                             selected = currentRoute == Routes.FOLDER,
                             onClick = { navController.navigateTopLevel(Routes.FOLDER) },
-                            icon = { Icon(Icons.Rounded.Folder, contentDescription = "Folder") },
-                            label = { Text(tr(lang, "nav_folder", "Folder", "ফোল্ডার")) },
-                            colors = itemColors
-                        )
-                        NavigationBarItem(
-                            selected = currentRoute == Routes.NOTIFICATIONS,
-                            onClick = { navController.navigateTopLevel(Routes.NOTIFICATIONS) },
-                            icon = {
-                                BadgedBox(badge = {
-                                    if (unreadAlerts > 0) {
-                                        Badge(containerColor = GuardianBlue, contentColor = Color.White) {
-                                            Text(unreadAlerts.toString())
-                                        }
-                                    }
-                                }) {
-                                    Icon(Icons.Rounded.Notifications, contentDescription = "Notifications")
-                                }
-                            },
-                            label = { Text(tr(lang, "nav_notifications", "Notifications", "নোটিফিকেশন")) },
+                            icon = { Icon(Icons.Rounded.FolderShared, contentDescription = "Shared") },
+                            label = { Text(tr(lang, "nav_shared", "Shared", "শেয়ার্ড")) },
                             colors = itemColors
                         )
                         NavigationBarItem(
@@ -289,7 +269,24 @@ fun ParentApp(viewModel: ParentViewModel) {
                 ReportsScreen(viewModel = viewModel, navigate = { navController.navigate(it) })
             }
             composable(Routes.ACTIVITY) {
-                ReportsScreen(viewModel = viewModel, navigate = { navController.navigate(it) })
+                ActivityLogScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    navigate = { navController.navigate(it) }
+                )
+            }
+            composable(Routes.CHILDREN) {
+                ChildrenScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    navigate = { navController.navigate(it) }
+                )
+            }
+            composable(Routes.EDIT_PROFILE) {
+                EditProfileScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+            }
+            composable(Routes.APP_UPDATE) {
+                AppUpdateScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
             }
             composable(Routes.NOTIFICATIONS) {
                 NotificationsCenterScreen(viewModel = viewModel, navigate = { navController.navigate(it) })

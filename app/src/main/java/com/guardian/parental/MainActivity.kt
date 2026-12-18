@@ -103,7 +103,7 @@ class MainActivity : FragmentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     when (appMode) {
-                        "LOADING" -> SplashScreen("Guardian")
+                        "LOADING" -> SplashScreen("Safenest")
                         "PARENT" -> {
                             val viewModel: ParentViewModel = hiltViewModel()
                             ParentApp(viewModel)

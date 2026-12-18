@@ -212,7 +212,7 @@ class ChildViewModel @Inject constructor(
             } else {
                 GuardianService.stop(appContext)
                 _statusMessage.value =
-                    "Background connection OFF. Requests only arrive when Guardian is open " +
+                    "Background connection OFF. Requests only arrive when Safenest is open " +
                         "(plus a check about every 15 minutes); screen-off instant features won't work."
             }
         }
@@ -262,7 +262,7 @@ class ChildViewModel @Inject constructor(
                 !repository.hasDisconnectCode() -> onResult(
                     false,
                     "No parent PIN is set yet. Ask your parent to generate a " +
-                        "disconnect code in Guardian Parent > Pair device."
+                        "disconnect code in Safenest Parent > Pair device."
                 )
                 else -> onResult(false, "That parent PIN is not correct or has expired.")
             }
@@ -438,7 +438,7 @@ class ChildViewModel @Inject constructor(
                         GuardianService.stop(appContext)
                         FilterVpnService.stop(appContext)
                         _statusMessage.value =
-                            "Your parent disconnected this device. Guardian is no " +
+                            "Your parent disconnected this device. Safenest is no " +
                                 "longer sharing with them. Pair again with a new code " +
                                 "to reconnect."
                     }
@@ -521,7 +521,7 @@ class ChildViewModel @Inject constructor(
                 lastAutoAnsweredCallId = signal.callId
                 NotificationHelper.showAlert(
                     appContext, "Auto-answering parent call",
-                    "You turned on Call auto-answer in Guardian Child. Open the app to mute or end the call."
+                    "You turned on Call auto-answer in Safenest Child. Open the app to mute or end the call."
                 )
                 val pending = pendingApprovals.value.firstOrNull {
                     it.type == "CALL_REQUEST" || it.type == "CALL"
@@ -545,7 +545,7 @@ class ChildViewModel @Inject constructor(
                 lastWakeCallId = signal.callId
                 NotificationHelper.showFullScreenAlert(
                     appContext, "Parent is calling",
-                    "Open Guardian to accept or reject. Microphone only turns on if you accept."
+                    "Open Safenest to accept or reject. Microphone only turns on if you accept."
                 )
             }
         }
@@ -720,7 +720,7 @@ class ChildViewModel @Inject constructor(
                 !repository.hasDisconnectCode() -> onResult(
                     false,
                     "No parent PIN is set yet. Ask your parent to generate " +
-                        "a disconnect code in Guardian Parent > Pair device."
+                        "a disconnect code in Safenest Parent > Pair device."
                 )
                 else -> onResult(false, "That parent PIN is not correct or has expired.")
             }
@@ -828,7 +828,7 @@ class ChildViewModel @Inject constructor(
                 onResult(
                     false,
                     if (!repository.hasDisconnectCode()) {
-                        "Ask your parent to generate a disconnect code in Guardian " +
+                        "Ask your parent to generate a disconnect code in Safenest " +
                             "Parent > Pair device first. Without that code this phone " +
                             "stays connected."
                     } else {
@@ -852,7 +852,7 @@ class ChildViewModel @Inject constructor(
                 onResult(
                     false,
                     "Enter the parent disconnect code to switch mode. Your parent " +
-                        "generates it in Guardian Parent > Pair device."
+                        "generates it in Safenest Parent > Pair device."
                 )
                 return@launch
             }
@@ -911,7 +911,7 @@ class ChildViewModel @Inject constructor(
                 if (paused && command.type != "REQUEST_STATUS" && command.type != "SCREEN_SHARE_STOP") {
                     NotificationHelper.showAlert(
                         appContext, "Remote request blocked",
-                        "Remote features are paused on this device (Guardian Child > Settings)."
+                        "Remote features are paused on this device (Safenest Child > Settings)."
                     )
                     report(
                         command, "Failed",
@@ -961,7 +961,7 @@ class ChildViewModel @Inject constructor(
                             NotificationHelper.showFullScreenAlert(
                                 appContext,
                                 approvalTitle(command.type),
-                                "Open Guardian to accept or decline. Microphone only turns on if you accept."
+                                "Open Safenest to accept or decline. Microphone only turns on if you accept."
                             )
                         }
                     }
@@ -1128,7 +1128,7 @@ class ChildViewModel @Inject constructor(
             "PLAY_ALERT" -> {
                 DeviceActions.playAlertSound(appContext)
                 NotificationHelper.showAlert(
-                    appContext, "Guardian alert",
+                    appContext, "Safenest alert",
                     command.payload.ifBlank { "Your parent is trying to get your attention." }
                 )
                 report(command, "Completed", resultText = "Alert sound played on child device.")
@@ -1136,7 +1136,7 @@ class ChildViewModel @Inject constructor(
             "REQUEST_LOCATION" -> requestLocation(command)
             "REQUEST_STATUS" -> {
                 NotificationHelper.showAlert(
-                    appContext, "Guardian status shared",
+                    appContext, "Safenest status shared",
                     "Your parent requested this device's status (battery, network)."
                 )
                 publishStatusOnly()
@@ -1144,13 +1144,13 @@ class ChildViewModel @Inject constructor(
             }
             "REQUEST_SYNC" -> {
                 NotificationHelper.showAlert(
-                    appContext, "Guardian sync requested",
+                    appContext, "Safenest sync requested",
                     "Your parent requested a sync of status, apps and (if you granted it) gallery index."
                 )
                 publishStatusAndApps(force = true)
                 val galleryNote = when {
                     !repository.preferences.gallerySharing.first() ->
-                        " Gallery not synced: gallery sharing is OFF in Guardian Child Settings."
+                        " Gallery not synced: gallery sharing is OFF in Safenest Child Settings."
                     hasMediaPermission -> {
                         val (_, text) = syncGalleryInternal()
                         " $text"
@@ -1169,7 +1169,7 @@ class ChildViewModel @Inject constructor(
                 val ok = DeviceActions.setFlashlight(appContext, target)
                 _flashlightOn.value = DeviceActions.flashlightOn
                 if (!target) {
-                    NotificationHelper.showAlert(appContext, "Guardian flashlight is OFF", "The flashlight was turned off.")
+                    NotificationHelper.showAlert(appContext, "Safenest flashlight is OFF", "The flashlight was turned off.")
                 }
                 if (ok) {
                     report(
@@ -1195,12 +1195,12 @@ class ChildViewModel @Inject constructor(
                 if (!hasMediaPermission) {
                     NotificationHelper.showAlert(
                         appContext, "Parent requested gallery",
-                        "Open Guardian Child and grant photo/video permission if you want to share your gallery index."
+                        "Open Safenest Child and grant photo/video permission if you want to share your gallery index."
                     )
                     report(
                         command, "Failed",
                         resultText = "Media permission not granted on child device. " +
-                            "The child can grant it in Guardian Child > Home > Gallery."
+                            "The child can grant it in Safenest Child > Home > Gallery."
                     )
                 } else {
                     NotificationHelper.showAlert(
@@ -1219,7 +1219,7 @@ class ChildViewModel @Inject constructor(
                     if (on) "Internet paused by parent" else "Internet resumed",
                     if (on) {
                         "Your parent paused the internet. It applies through the " +
-                            "Guardian website filter; Guardian messages and SOS still work."
+                            "Safenest website filter; Safenest messages and SOS still work."
                     } else {
                         "Your parent resumed the internet."
                     }
@@ -1228,10 +1228,10 @@ class ChildViewModel @Inject constructor(
                     command, "Completed",
                     resultText = if (on) {
                         if (FilterVpnService.isRunning) {
-                            "Internet pause active through the Guardian filter on child device."
+                            "Internet pause active through the Safenest filter on child device."
                         } else {
                             "Internet pause saved; it applies once the child turns on " +
-                                "the Guardian website filter (Settings)."
+                                "the Safenest website filter (Settings)."
                         }
                     } else {
                         "Internet resumed on child device."
@@ -1240,7 +1240,7 @@ class ChildViewModel @Inject constructor(
             }
             "SCREEN_SHARE_STOP" -> {
                 ScreenShareService.stop(appContext)
-                NotificationHelper.showMinimal(appContext, "Guardian", "Screen sharing stopped", 4403)
+                NotificationHelper.showMinimal(appContext, "Safenest", "Screen sharing stopped", 4403)
                 report(command, "Completed", resultText = "Screen sharing stopped on child device.")
             }
             else -> report(command, "Failed", resultText = "Unsupported command: ${command.type}")
@@ -1250,13 +1250,13 @@ class ChildViewModel @Inject constructor(
     private suspend fun requestLocation(command: RemoteCommand) {
         NotificationHelper.showAlert(
             appContext, "Parent requested your location",
-            "Location is only shared if you turned sharing ON in Guardian Child."
+            "Location is only shared if you turned sharing ON in Safenest Child."
         )
         if (!repository.preferences.locationSharingEnabled.first()) {
             report(
                 command, "Failed",
                 resultText = "Location sharing is OFF on the child device. " +
-                    "The child controls this switch in Guardian Child."
+                    "The child controls this switch in Safenest Child."
             )
             return
         }
@@ -1471,7 +1471,7 @@ class ChildViewModel @Inject constructor(
                     report(
                         command, "Failed",
                         resultText = "Video is larger than 8 MB. Without Firebase Storage " +
-                            "(Blaze billing), Guardian transfers files through Firestore " +
+                            "(Blaze billing), Safenest transfers files through Firestore " +
                             "with an 8 MB limit, so this video was not sent. " +
                             "Record a shorter video and try again."
                     )
@@ -1756,7 +1756,7 @@ class ChildViewModel @Inject constructor(
     fun requestUnlock() {
         viewModelScope.launch {
             val lock = lockState.value
-            val label = lock?.label ?: "Guardian lock"
+            val label = lock?.label ?: "Safenest lock"
             repository.addAlert(
                 "SAFETY", "Unlock requested",
                 "Your child asked to unlock during $label" +
@@ -1766,7 +1766,7 @@ class ChildViewModel @Inject constructor(
                 GuardianRepository.DEFAULT_CONVERSATION,
                 "CHILD",
                 "Me",
-                "Please unlock Guardian — it's $label time and I need to use my phone."
+                "Please unlock Safenest — it's $label time and I need to use my phone."
             )
             _statusMessage.value = "Unlock request sent to your parent."
         }
@@ -1858,7 +1858,7 @@ class ChildViewModel @Inject constructor(
             }
             _statusMessage.value = when {
                 FilterVpnService.isRunning ->
-                    "Website filter is ON. A Guardian-filter-on notification stays visible."
+                    "Website filter is ON. A Safenest-filter-on notification stays visible."
                 !started || FilterVpnService.lastError.value != null ->
                     FilterVpnService.lastError.value
                         ?: "Website filter could not start. Try again in Settings."
