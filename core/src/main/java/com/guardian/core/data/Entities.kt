@@ -156,5 +156,6 @@ data class SyncedApp(
     @PrimaryKey val packageName: String,
     val label: String,
     val deviceId: String,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    val iconBase64: String = ""
 )

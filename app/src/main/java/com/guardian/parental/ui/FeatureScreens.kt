@@ -1088,17 +1088,7 @@ fun AppRulesScreen(
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
-                                        .background(palette.first),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        label.trim().firstOrNull()?.uppercase() ?: "A",
-                                        color = palette.second, fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
+                                AppIcon(label, app.iconBase64, sizeDp = 40)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(label, color = sn.ink, fontSize = 15.sp,

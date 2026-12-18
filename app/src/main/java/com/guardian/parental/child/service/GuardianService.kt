@@ -622,7 +622,7 @@ class GuardianService : Service() {
                 repository.publishSyncedApps(
                     deviceId,
                     installedAppsProvider.launcherApps()
-                        .map { it.packageName to it.label },
+                        .map { Triple(it.packageName, it.label, it.iconBase64) },
                     force = true
                 )
                 var note = ""

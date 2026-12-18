@@ -21,7 +21,7 @@ import androidx.room.RoomDatabase
         GalleryItem::class,
         SyncedApp::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class GuardianDatabase : RoomDatabase() {

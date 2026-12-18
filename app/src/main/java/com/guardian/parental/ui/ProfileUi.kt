@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -130,6 +131,38 @@ fun ProfileAvatar(name: String?, photoBase64: String?, sizeDp: Int = 44) {
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleMedium
+            )
+        }
+    }
+}
+
+/** Real synced app icon (48px PNG base64); initial-letter fallback. */
+@Composable
+fun AppIcon(label: String, iconBase64: String, sizeDp: Int = 40) {
+    val bitmap by produceState<Bitmap?>(null, iconBase64) {
+        value = if (iconBase64.isBlank()) null else withContext(Dispatchers.Default) {
+            try {
+                val bytes = Base64.decode(iconBase64, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            } catch (e: Exception) { null }
+        }
+    }
+    val current = bitmap
+    if (current != null) {
+        Image(
+            bitmap = current.asImageBitmap(),
+            contentDescription = label,
+            modifier = Modifier.size(sizeDp.dp).clip(RoundedCornerShape(12.dp))
+        )
+    } else {
+        Box(
+            Modifier.size(sizeDp.dp).clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFFDDF1EE)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                label.trim().firstOrNull()?.uppercase() ?: "A",
+                color = Color(0xFF0B4F4A), fontWeight = FontWeight.Bold
             )
         }
     }

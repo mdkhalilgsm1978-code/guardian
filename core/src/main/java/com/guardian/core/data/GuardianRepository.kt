@@ -2439,7 +2439,8 @@ class GuardianRepository(
                             packageName = data.str("packageName", ""),
                             label = data.str("label", ""),
                             deviceId = data.str("deviceId", ""),
-                            updatedAtMillis = data.long("updatedAtMillis")
+                            updatedAtMillis = data.long("updatedAtMillis"),
+                            iconBase64 = data.str("iconBase64", "")
                         )
                     }.filter { it.packageName.isNotBlank() })
                 }
@@ -2730,7 +2731,7 @@ class GuardianRepository(
      */
     suspend fun publishSyncedApps(
         deviceId: String,
-        apps: List<Pair<String, String>>,
+        apps: List<Triple<String, String, String>>,
         force: Boolean = false
     ) {
         val now = System.currentTimeMillis()
@@ -2743,16 +2744,17 @@ class GuardianRepository(
         val unchanged = !force && preferences.syncedAppsHash.first() == hash &&
             now - preferences.syncedAppsAtMillis.first() < 24 * 60 * 60 * 1000L
         database.syncedAppDao().upsertAll(
-            capped.map { SyncedApp(it.first, it.second, deviceId, now) }
+            capped.map { SyncedApp(it.first, it.second, deviceId, now, it.third) }
         )
         if (unchanged) return
-        capped.forEach { (packageName, label) ->
+        capped.forEach { (packageName, label, iconBase64) ->
             firebase.pushDocument(
                 "synced_apps", (deviceId + "_" + packageName).replace('.', '_')
                     .replace('/', '_'),
                 mapOf(
                     "packageName" to packageName,
                     "label" to label,
+                    "iconBase64" to iconBase64,
                     "deviceId" to deviceId,
                     "updatedAtMillis" to now,
                     "ownerUid" to (firebase.currentOwnerUid() ?: "")

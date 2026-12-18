@@ -645,7 +645,7 @@ class ChildViewModel @Inject constructor(
             val deviceId = repository.preferences.deviceId.first() ?: return
             val apps = withContext(Dispatchers.IO) { installedAppsProvider.launcherApps() }
             repository.publishSyncedApps(
-                deviceId, apps.map { it.packageName to it.label }, force = force
+                deviceId, apps.map { Triple(it.packageName, it.label, it.iconBase64) }, force = force
             )
         } catch (e: Exception) {
             // Publishing is best-effort; live listeners still work.

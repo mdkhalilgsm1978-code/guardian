@@ -14,7 +14,11 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.Process
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.StatFs
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -218,7 +222,12 @@ class LocationProvider(private val context: Context) {
     }
 }
 
-data class InstalledAppInfo(val packageName: String, val label: String)
+data class InstalledAppInfo(
+    val packageName: String,
+    val label: String,
+    /** Real launcher icon, 48px PNG base64 (~1-3 KB), "" if unavailable. */
+    val iconBase64: String = ""
+)
 
 class InstalledAppsProvider(private val context: Context) {
     /** Launcher-visible apps only (uses the <queries> declaration, no broad package visibility). */
@@ -226,7 +235,22 @@ class InstalledAppsProvider(private val context: Context) {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = context.packageManager.queryIntentActivities(intent, 0)
         return resolved
-            .map { InstalledAppInfo(it.activityInfo.packageName, it.loadLabel(context.packageManager).toString()) }
+            .map {
+                InstalledAppInfo(
+                    it.activityInfo.packageName,
+                    it.loadLabel(context.packageManager).toString(),
+                    runCatching {
+                        val drawable = it.loadIcon(context.packageManager)
+                        val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+                        val canvas = Canvas(bitmap)
+                        drawable.setBounds(0, 0, 48, 48)
+                        drawable.draw(canvas)
+                        val out = ByteArrayOutputStream()
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                    }.getOrDefault("")
+                )
+            }
             .distinctBy { it.packageName }
             .sortedBy { it.label.lowercase() }
     }

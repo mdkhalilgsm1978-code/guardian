@@ -471,8 +471,13 @@ fun ParentApp(viewModel: ParentViewModel) {
 }
 
 private fun androidx.navigation.NavController.navigateTopLevel(route: String) {
+    if (currentDestination?.route == route) return
     navigate(route) {
-        popUpTo(graph.findStartDestination().id) { saveState = true }
+        // Start destination is SPLASH, which is popped inclusively after
+        // login, so popUpTo(start) can fail to find it and tabs (Profile
+        // especially, as the last/restored one) may not open. Anchor on
+        // HOME, which is always in the signed-in back stack.
+        popUpTo(Routes.HOME) { saveState = true }
         launchSingleTop = true
         restoreState = true
     }
