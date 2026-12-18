@@ -31,7 +31,7 @@ jobs:
           cat .github/workflows/android.yml || true
           echo "--- end android.yml ---"
           mkdir -p .github/workflows
-          echo "Token cannot push workflow files; restoring saved android.yml as fallback - NEW android.yml will be applied via web editor"
+          echo "Token cannot push workflow files; restoring saved android.yml as fallback - NEW android.yml will be applied via web edit if needed"
           cp -a /tmp/saved_workflows/android.yml .github/workflows/android.yml
           cp -a /tmp/saved_workflows/bootstrap.yml .github/workflows/bootstrap.yml
           rm -f guardian-src.zip
@@ -41,5 +41,5 @@ jobs:
           if git diff --cached --quiet; then echo "Nothing to commit"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git commit -m "Safenest v1.7.1 apk name"
+          git commit -m "Safenest v1.7.1 profile fix app icons apk name"
           git push origin HEAD:main
