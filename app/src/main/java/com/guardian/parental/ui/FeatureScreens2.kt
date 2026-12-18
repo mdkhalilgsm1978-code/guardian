@@ -894,8 +894,6 @@ fun CommandsScreen(
                     CommandHistoryItem(command = command, viewModel = viewModel)
                 }
             }
-        }
-    }
 
     cameraChoice?.let { kind ->
         CameraChoiceDialog(
@@ -908,6 +906,7 @@ fun CommandsScreen(
             }
         )
     }
+}
 }
 
 @Composable
