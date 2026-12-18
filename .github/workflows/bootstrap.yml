@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  workflows: write
 jobs:
   bootstrap:
     runs-on: ubuntu-latest
@@ -23,6 +24,9 @@ jobs:
           fi
           echo "src=$src"
           cp -a "$src"/. .
+          echo "--- android.yml from zip ---"
+          cat .github/workflows/android.yml || true
+          echo "--- end android.yml ---"
           rm -f guardian-src.zip .github/workflows/bootstrap.yml
           rm -rf _unzipped
           git add -A
@@ -30,5 +34,5 @@ jobs:
           if git diff --cached --quiet; then echo "Nothing to commit"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git commit -m "Safenest v1.6.1 name fix"
+          git commit -m "Safenest v1.6.1 full UI redesign"
           git push origin HEAD:main
